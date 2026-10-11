@@ -781,7 +781,7 @@ public class NetworkClient : NetworkManager
             return;
         }
 
-        Log($"Received DestroyTrainCarPacket for [{netTrainCar.CurrentID} {packet.NetId}]");
+        Log($"Received DestroyTrainCarPacket for [{netTrainCar.CurrentID}, {packet.NetId}]");
 
         //Protect myself from getting deleted in race conditions
         if (PlayerManager.Car == netTrainCar.TrainCar)
@@ -1006,7 +1006,7 @@ public class NetworkClient : NetworkManager
 
     private void OnClientboundBrakeStateUpdatePacket(ClientboundBrakeStateUpdatePacket packet)
     {
-        if (!NetworkedTrainCar.TryGet(packet.NetId, out NetworkedTrainCar networkedTrainCar))
+        if (!NetworkedTrainCar.TryGet(packet.NetId, out NetworkedTrainCar networkedTrainCar) || networkedTrainCar == null)
             return;
 
         networkedTrainCar.Client_ReceiveBrakeStateUpdate(packet);
