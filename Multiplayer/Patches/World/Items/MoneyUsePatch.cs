@@ -25,18 +25,23 @@ public static class MoneyUsePatch
             return true;
 
         // Only intercept stashing a destroy-on-use money item (banknotes/coins) into the wallet
-        if (!target.TryGetComponent<IMoney>(out var targetMoney) || targetMoney.ShouldDestroyOnUse)
+        if (!target.TryGetComponent<IMoney>(out var targetMoney) || !__instance.TryGetComponent<IMoney>(out var heldMoney))
             return true;
 
-        if (!__instance.TryGetComponent<IMoney>(out var heldMoney) || !heldMoney.ShouldDestroyOnUse)
+        if (targetMoney.ShouldDestroyOnUse == heldMoney.ShouldDestroyOnUse)
             return true;
 
-        if (!__instance.TryGetComponent<ItemBase>(out var item) || !NetworkedItem.TryGetNetworkedItem(item, out NetworkedItem netItem) || netItem.NetId == 0)
+        // The note can be the held item (note on wallet) or the target (wallet on note)
+        ItemBase item = heldMoney.ShouldDestroyOnUse ? __instance.GetComponent<ItemBase>() : target.GetComponent<ItemBase>();
+
+        if (item == null || !NetworkedItem.TryGetNetworkedItem(item, out NetworkedItem netItem) || netItem.NetId == 0)
         {
             Multiplayer.LogWarning($"MoneyUse.HandleUse() Money item is not networked; ignoring stash request");
             __result = false;
             return false;
         }
+
+        Multiplayer.LogDebug(() => $"MoneyUse.HandleUse() Requesting stash of item {netItem.NetId}, held is note: {heldMoney.ShouldDestroyOnUse}");
 
         NetworkLifecycle.Instance.Client.SendMoneyStash(netItem.NetId);
 
