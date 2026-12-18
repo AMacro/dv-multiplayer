@@ -3,6 +3,7 @@ using MultiplayerCharacterSDK.Editor;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -12,7 +13,7 @@ public static class CharacterBundleBuilder
     public const string DEFAULT_TARGET_DIRECTORY = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Derail Valley\\Mods\\Multiplayer\\Characters";
 
     private const string TEMPLATE_PREFAB_PATH = "Assets/MultiplayerCharacterSDK/Prefabs/TemplateCharacter.prefab";
-    private const string DEFAULT_CONTROLLER_PATH = "Assets/MultiplayerCharacterSDK/Animators/DefaultController";
+    private const string DEFAULT_CONTROLLER_PATH = "Assets/MultiplayerCharacterSDK/Animators/DefaultController.controller";
 
     private static string lastTargetDirectory;
 
@@ -37,10 +38,13 @@ public static class CharacterBundleBuilder
             if (IsTemplatePrefab(prefab))
                 continue;
 
-            if (ValidatePrefab(prefab))
-            {
-                prefabsToExport.Add(prefab);
-            }
+            if (!ValidatePrefab(prefab))
+                continue;
+
+            if (!ValidateAnimator(prefab))
+                continue;
+
+            prefabsToExport.Add(prefab);
         }
 
         if (prefabsToExport.Count == 0)
@@ -86,6 +90,9 @@ public static class CharacterBundleBuilder
             return;
         }
 
+        if (!ValidateAnimator(Selection.activeGameObject))
+            return;
+
         ExportBundles(lastTargetDirectory, new List<GameObject> { Selection.activeGameObject });
     }
 
@@ -130,24 +137,67 @@ public static class CharacterBundleBuilder
             return false;
         }
 
+        return true;
+    }
+
+    private static bool ValidateAnimator(GameObject prefab)
+    {
         if (!prefab.TryGetComponent<AnimationHandler>(out var animationHandler))
         {
             Debug.LogWarning($"Character export skipped: Prefab '{prefab.name}' has no Animation Handler component.");
             return false;
         }
 
-        // TODO: this check may not be required, the default should be used as a fallback
-        //if (animationHandler.animator == null)
-        //{
-        //    Debug.LogWarning($"Character export skipped: Prefab '{prefab.name}' an Animator component has not been assigned to Animation Handler.");
-        //    return false;
-        //}
+        var animator = animationHandler.animator;
+        if (animator == null)
+            return true; // Use default controller (applied when the prefab is instantiated)
 
         // Ensure the Animator has a valid Humanoid Avatar assigned
-        if (animationHandler.animator.avatar == null || !animationHandler.animator.avatar.isValid || !animationHandler.animator.avatar.isHuman)
+        if (animator.avatar == null || !animator.avatar.isValid || !animator.avatar.isHuman)
         {
             Debug.LogWarning($"Character export skipped: '{prefab.name}' Animator Avatar must be configured as a valid Humanoid rig.");
             return false;
+        }
+
+        // Check if default controller is being used
+        string controllerPath = AssetDatabase.GetAssetPath(animator.runtimeAnimatorController);
+        if (!controllerPath.StartsWith(DEFAULT_CONTROLLER_PATH, StringComparison.OrdinalIgnoreCase))
+        {
+            // Check animator implements required parameters
+            string[] requiredParameters =
+                {
+                "Vertical",
+                "Horizontal",
+                "Jump",
+                "Crouch",
+                "Sit",
+                "Swim",
+                "SitHeight"
+            };
+            AnimatorControllerParameterType[] requiredParamTypes =
+            {
+                AnimatorControllerParameterType.Float,
+                AnimatorControllerParameterType.Float,
+                AnimatorControllerParameterType.Bool,
+                AnimatorControllerParameterType.Bool,
+                AnimatorControllerParameterType.Bool,
+                AnimatorControllerParameterType.Bool,
+                AnimatorControllerParameterType.Float
+            };
+
+            for (int i = 0; i < requiredParameters.Length; i++)
+            {
+                string param = requiredParameters[i];
+                AnimatorControllerParameterType paramType = requiredParamTypes[i];
+                if (animator.runtimeAnimatorController is UnityEditor.Animations.AnimatorController editorController)
+                {
+                    if (!editorController.parameters.Any(p => p.name == param && p.type == paramType))
+                    {
+                        Debug.LogWarning($"Character export skipped: '{prefab.name}' Animator is missing required parameter '{param}' of type '{paramType}'.");
+                        return false;
+                    }
+                }
+            }
         }
 
         return true;
@@ -155,29 +205,61 @@ public static class CharacterBundleBuilder
 
     private static void ExportBundles(string targetDirectory, List<GameObject> prefabs)
     {
-        string fileName;
+        var strippedPrefabs = new Dictionary<string, RuntimeAnimatorController>();
+
+        // Force project settings before exporting characters
+        SDKProjectConfigurator.ConfigureProjectSettings();
 
         string tempDir = FileUtil.GetUniqueTempPathInProject();
+
         try
         {
             Directory.CreateDirectory(tempDir);
-            Debug.Log($"Temporary directory created at '{tempDir}' for character bundle export.");
 
             foreach (GameObject prefab in prefabs)
             {
                 CharacterMetadata metaData = prefab.GetComponent<CharacterMetadata>();
-                fileName = $"{metaData.Id}{BUNDLE_EXTENSION}";
+                string prefabPath = AssetDatabase.GetAssetPath(prefab);
+                string fileName = $"{metaData.Id.ToLowerInvariant()}{BUNDLE_EXTENSION}";
 
+                // Open prefab and strip default runtimeAnimatorController if used
+                GameObject prefabRoot = PrefabUtility.LoadPrefabContents(prefabPath);
+                try
+                {
+                    AnimationHandler handler = prefabRoot.GetComponent<AnimationHandler>();
+                    Animator animator = handler != null ? handler.animator : prefabRoot.GetComponentInChildren<Animator>(true);
+
+                    if (animator != null && animator.runtimeAnimatorController != null)
+                    {
+                        string controllerPath = AssetDatabase.GetAssetPath(animator.runtimeAnimatorController);
+                        if (controllerPath.Equals(DEFAULT_CONTROLLER_PATH, StringComparison.OrdinalIgnoreCase))
+                        {
+                            strippedPrefabs[prefabPath] = animator.runtimeAnimatorController;
+                            animator.runtimeAnimatorController = null;
+                            PrefabUtility.SaveAsPrefabAsset(prefabRoot, prefabPath);
+                        }
+                    }
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(prefabRoot);
+                }
+
+                // Build the asset bundle for the prefab
                 AssetBundleBuild buildMap = new AssetBundleBuild
                 {
                     assetBundleName = fileName,
-                    assetNames = new[] { AssetDatabase.GetAssetPath(prefab) }
+                    assetNames = new[] { prefabPath }
                 };
 
-                BuildPipeline.BuildAssetBundles(tempDir, new[] { buildMap }, BuildAssetBundleOptions.None, BuildTarget.StandaloneWindows64);
+                BuildPipeline.BuildAssetBundles(
+                    tempDir,
+                    new[] { buildMap },
+                    BuildAssetBundleOptions.ChunkBasedCompression,
+                    BuildTarget.StandaloneWindows64
+                );
 
                 File.Copy(Path.Combine(tempDir, fileName), Path.Combine(targetDirectory, fileName), true);
-
                 Debug.Log($"Character '{metaData.DisplayName}' exported to '{targetDirectory}'.");
             }
         }
@@ -187,10 +269,31 @@ public static class CharacterBundleBuilder
         }
         finally
         {
+            // Restore stripped default controllers back onto the prefabs
+            foreach (var kvp in strippedPrefabs)
+            {
+                GameObject prefabRoot = PrefabUtility.LoadPrefabContents(kvp.Key);
+                try
+                {
+                    AnimationHandler handler = prefabRoot.GetComponent<AnimationHandler>();
+                    Animator animator = handler != null ? handler.animator : prefabRoot.GetComponentInChildren<Animator>(true);
+                    if (animator != null)
+                    {
+                        animator.runtimeAnimatorController = kvp.Value;
+                        PrefabUtility.SaveAsPrefabAsset(prefabRoot, kvp.Key);
+                    }
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(prefabRoot);
+                }
+            }
+
             if (Directory.Exists(tempDir))
             {
                 Directory.Delete(tempDir, true);
             }
         }
     }
+
 }
