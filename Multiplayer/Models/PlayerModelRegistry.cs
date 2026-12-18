@@ -1,7 +1,8 @@
-using System;
+using MultiplayerCharacter.Framework;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
-using System.Text;
+using System;
 using UnityEngine;
 
 namespace Multiplayer.Models;
@@ -20,31 +21,30 @@ public class PlayerModelRegistry
         playerModels.Clear();
 
         // Set up the default model
-        Multiplayer.AssetIndex.defaultModel.TryGetComponent<CharacterMetaData>(out var charMetaData);
+        Multiplayer.AssetIndex.defaultModel.TryGetComponent<CharacterMetadata>(out var charMetadata);
 
-        if (charMetaData == null)
-            throw new Exception("Default model does not have a CharacterMetaData component!");
+        if (charMetadata == null)
+            throw new Exception("Default model does not have a CharacterMetadata component!");
 
-        DefaultModel = new PlayerModelInfo(charMetaData.Id, charMetaData.DisplayName, Multiplayer.AssetIndex.defaultModel);
-
+        DefaultModel = new PlayerModelInfo(charMetadata.Id, charMetadata.DisplayName, Multiplayer.AssetIndex.defaultModel);
 
         // Import MP base models
         foreach (var model in Multiplayer.AssetIndex.modelPrefabs)
         {
-            charMetaData = model.GetComponent<CharacterMetaData>();
-            if (charMetaData == null)
+            charMetadata = model.GetComponent<CharacterMetadata>();
+            if (charMetadata == null)
             {
-                Multiplayer.LogWarning($"Model {model.name} does not have a CharacterMetaData component, skipping.");
+                Multiplayer.LogWarning($"Model {model.name} does not have a CharacterMetadata component, skipping.");
                 continue;
             }
 
-            if (playerModels.ContainsKey(charMetaData.Id))
+            if (playerModels.ContainsKey(charMetadata.Id))
             {
-                Multiplayer.LogWarning($"Model {model.name} has a duplicate characterId {charMetaData.Id}, skipping.");
+                Multiplayer.LogWarning($"Model {model.name} has a duplicate characterId {charMetadata.Id}, skipping.");
                 continue;
             }
 
-            var modelInfo = new PlayerModelInfo(charMetaData.Id, charMetaData.DisplayName, model);
+            var modelInfo = new PlayerModelInfo(charMetadata.Id, charMetadata.DisplayName, model);
             baseModels.Add(modelInfo);
             playerModels.Add(modelInfo.CharacterId, modelInfo);
         }
