@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR
+#if UNITY_EDITOR
 using System;
 using System.IO;
 using System.Linq;
@@ -14,8 +14,9 @@ namespace Multiplayer.Editor
         private const string DEST_DIR = "../build";
         private const string ASSET_BUNDLE_DEST_NAME = ASSET_BUNDLE_NAME + ".assetbundle";
         private static readonly string[] COPY_DLLS = {
-            "MultiplayerEditor.dll",
-            "UnityChan.dll"
+            "MultiplayerAssets.dll",
+            "MultiplayerCharacter.dll"
+            //"UnityChan.dll"
         };
 
         [MenuItem("Multiplayer/Build Asset Bundle and Scripts")]

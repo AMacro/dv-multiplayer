@@ -1,12 +1,13 @@
 using JetBrains.Annotations;
 using UnityEngine;
 
-namespace Multiplayer.Editor.Components.Player
+namespace MultiplayerCharacter.Framework
 {
+    [AddComponentMenu("Multiplayer/Framework/Animation Handler", 1)]
     public class AnimationHandler : MonoBehaviour
     {
         [SerializeField]
-        private Animator animator;
+        public Animator animator;
 
         private static readonly int hash_Jump = Animator.StringToHash("Jump");
         private static readonly int hash_Vertical = Animator.StringToHash("Vertical");
@@ -54,28 +55,28 @@ namespace Multiplayer.Editor.Components.Player
         }
 
 #if UNITY_EDITOR
-        bool isJumping;
-        bool isCrouching;
-        bool isSitting;
-        bool isSwimming;
-        [UsedImplicitly]
-        void Update()
-        {
+    bool isJumping;
+    bool isCrouching;
+    bool isSitting;
+    bool isSwimming;
+    [UsedImplicitly]
+    void Update()
+    {
 
-            isJumping = Input.GetButton("Jump");
-            SetIsJumping(isJumping);
+        isJumping = Input.GetButton("Jump");
+        SetIsJumping(isJumping);
 
-            isCrouching = Input.GetButton("Crouch");
-            SetIsCrouching(isCrouching);
+        //isCrouching = Input.GetButton("Crouch");
+        //SetIsCrouching(isCrouching);
 
-            isSitting = Input.GetButton("Sit");
-            SetIsSitting(isSitting);
+        //isSitting = Input.GetButton("Sit");
+        //SetIsSitting(isSitting);
 
-            isSwimming = Input.GetKey(KeyCode.V);
-            SetIsSwimming(isSwimming);
+        isSwimming = Input.GetKey(KeyCode.V);
+        SetIsSwimming(isSwimming);
 
-            SetMoveDir(new Vector2(Input.GetAxis("Horizontal"), Input.GetAxis("Vertical")));
-        }
+        SetMoveDir(new Vector2(Input.GetAxis("Horizontal"), Input.GetAxis("Vertical")));
+    }
 #endif
     }
 }

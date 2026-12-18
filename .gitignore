@@ -304,6 +304,20 @@ MultiplayerAssets/ProjectSettings/*
 !MultiplayerAssets/ProjectSettings/EditorSettings.asset
 !MultiplayerAssets/ProjectSettings/PackageManagerSettings.asset
 !MultiplayerAssets/ProjectSettings/ProjectVersion.txt
+
+!MultiplayerCharacterSDK/
+MultiplayerCharacterSDK/*
+!MultiplayerCharacterSDK/Assets/
+MultiplayerCharacterSDK/Assets/Scenes
+MultiplayerCharacterSDK/Assets/Scenes.meta
+# Project Settings
+!MultiplayerCharacterSDK/ProjectSettings/
+MultiplayerCharacterSDK/ProjectSettings/*
+!MultiplayerCharacterSDK/ProjectSettings/ProjectSettings.asset
+!MultiplayerCharacterSDK/ProjectSettings/EditorSettings.asset
+!MultiplayerCharacterSDK/ProjectSettings/PackageManagerSettings.asset
+!MultiplayerCharacterSDK/ProjectSettings/ProjectVersion.txt
+
 # Packages
 !MultiplayerAssets/Packages
 /Lobby Servers/Rust Server/target

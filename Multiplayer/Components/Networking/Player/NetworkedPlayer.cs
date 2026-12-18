@@ -3,8 +3,9 @@ using DV.Player;
 using Multiplayer.Components.Networking.Train;
 using Multiplayer.Editor.Components.Player;
 using Multiplayer.Networking.Data.Player;
+using MultiplayerCharacter.Framework;
+using MultiplayerCharacter.Physics;
 using System.Collections.Generic;
-using UnityChan;
 using UnityEngine;
 
 namespace Multiplayer.Components.Networking.Player;
