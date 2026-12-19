@@ -107,6 +107,9 @@ public class StartGameData_ServerSave : AStartGameData
     public override IEnumerator DoLoad(Transform playerContainer)
     {
 
+        // Vanilla loads apply the difficulty here; without it a rejoin keeps stale limits such as the dash range
+        DV.Utils.DifficultyParamsSetter.SetDifficultyParams(DifficultyToUse);
+
         Transform playerTransform = playerContainer.transform;
         playerTransform.position = PlayerManager.IsPlayerPositionValid(packet.Position) ? packet.Position : LevelInfo.Instance.defaultSpawnPosition;
         playerTransform.eulerAngles = new Vector3(0, packet.Rotation, 0);
