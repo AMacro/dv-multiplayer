@@ -38,6 +38,15 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
         return jobToNetworkedJob.TryGetValue(job, out networkedJob);
     }
 
+    public static int CountActiveJobsOwnedBy(Guid owner)
+    {
+        int count = 0;
+        foreach (Job job in JobsManager.Instance.currentJobs)
+            if (TryGetFromJob(job, out NetworkedJob networkedJob) && networkedJob.OwnedBy == owner)
+                count++;
+        return count;
+    }
+
     public static bool TryGetFromJobId(string jobId, out NetworkedJob networkedJob)
     {
         return jobIdToNetworkedJob.TryGetValue(jobId, out networkedJob);

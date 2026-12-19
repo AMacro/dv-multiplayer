@@ -41,6 +41,7 @@ using Multiplayer.Networking.Packets.Serverbound.Jobs;
 using Multiplayer.Networking.Packets.Serverbound.Train;
 using Multiplayer.Networking.Packets.Unconnected;
 using Multiplayer.Networking.TransportLayers;
+using Multiplayer.Patches.Jobs;
 using Multiplayer.Patches.MainMenu;
 using Multiplayer.Patches.World;
 using Multiplayer.Utils;
@@ -2143,7 +2144,7 @@ public class NetworkServer : NetworkManager
                 var jobOverview = networkedJob.JobOverview.GetTrackedItem<JobOverview>();
                 if (jobOverview != null)
                 {
-                    JobRejectReason rejectReason = GetJobRejectReason(jobOverview.job);
+                    JobRejectReason rejectReason = GetJobRejectReason(jobOverview.job, player.Guid);
                     if (rejectReason != JobRejectReason.None)
                     {
                         Log($"Refused job {networkedJob.Job?.ID} for {player.DisplayName}: {rejectReason}");
@@ -2151,7 +2152,7 @@ public class NetworkServer : NetworkManager
                         return;
                     }
 
-                    networkedStationController.JobValidator.ProcessJobOverview(jobOverview);
+                    JobValidator_Patch.ProcessJobOverviewFor(networkedStationController.JobValidator, jobOverview, player.Guid);
                     return;
                 }
                 break;
@@ -2175,7 +2176,7 @@ public class NetworkServer : NetworkManager
     }
 
     // Same checks and order as JobValidator.ProcessJobOverview, so the client can print the matching report itself
-    private static JobRejectReason GetJobRejectReason(Job job)
+    private static JobRejectReason GetJobRejectReason(Job job, Guid owner)
     {
         if (job.State != JobState.Available)
             return JobRejectReason.None;
@@ -2183,7 +2184,7 @@ public class NetworkServer : NetworkManager
         if (!DV.Common.GameFeatureFlags.IsAllowed(DV.Common.GameFeatureFlags.Flag.UseJobValidator))
             return JobRejectReason.TutorialRestricted;
 
-        if (JobsManager.Instance.currentJobs.Count >= LicenseManager.Instance.GetNumberOfAllowedConcurrentJobs())
+        if (NetworkedJob.CountActiveJobsOwnedBy(owner) >= LicenseManager.Instance.GetNumberOfAllowedConcurrentJobs())
             return JobRejectReason.ConcurrentJobsLimit;
 
         if (!LicenseManager.Instance.IsLicensedForJob(JobLicenseType_v2.ToV2List(job.requiredLicenses)))
