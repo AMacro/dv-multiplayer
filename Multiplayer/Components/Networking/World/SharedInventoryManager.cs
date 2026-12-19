@@ -588,11 +588,7 @@ public class SharedInventoryManager : SingletonBehaviour<SharedInventoryManager>
 
         // Job papers belong to the job system: the job they refer to lives on the original
         // object, so a fresh copy is a blank sheet that cannot start or complete anything
-        if (item.GetComponent<JobOverview>() != null
-            || item.GetComponent<JobBooklet>() != null
-            || item.GetComponent<JobReport>() != null
-            || item.GetComponent<JobExpiredReport>() != null
-            || item.GetComponent<JobMissingLicenseReport>() != null)
+        if (NetworkedItemManager.IsJobPaper(item))
             return true;
 
         // Physical money is backed by the shared wallet. Copying a banknote to every player

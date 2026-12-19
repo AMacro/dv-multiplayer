@@ -266,8 +266,8 @@ public class NetworkedItemManager : SingletonBehaviour<NetworkedItemManager>
                     ItemUpdateData snapshot = nearbyItem.CreateUpdateData(ItemUpdateData.ItemUpdateType.Create);
                     player.KnownItems[nearbyItem] = tick;
 
-                    //prevent propagation of creates for special items
-                    if(!DoNotCreateItem(nearbyItem.GetType()))
+                    // Job papers are rendered by each client from the job itself; a generic create would spawn a blank sheet
+                    if (!IsJobPaper(nearbyItem.Item))
                         playerUpdates.Add(snapshot);
                 }
                 else
@@ -753,20 +753,14 @@ public class NetworkedItemManager : SingletonBehaviour<NetworkedItemManager>
 
     #endregion
 
-    public bool DoNotCreateItem(Type itemType)
+    public static bool IsJobPaper(ItemBase item)
     {
-        if (
-            itemType == typeof(JobOverview) ||
-            itemType == typeof(JobBooklet) ||
-            itemType == typeof(JobReport) ||
-            itemType == typeof(JobExpiredReport) ||
-            itemType == typeof(JobMissingLicenseReport)
-           )
-        {
-            return true;
-        }
-
-            return false;
+        return item != null
+            && (item.GetComponent<JobOverview>() != null
+                || item.GetComponent<JobBooklet>() != null
+                || item.GetComponent<JobReport>() != null
+                || item.GetComponent<JobExpiredReport>() != null
+                || item.GetComponent<JobMissingLicenseReport>() != null);
     }
 
     [UsedImplicitly]
