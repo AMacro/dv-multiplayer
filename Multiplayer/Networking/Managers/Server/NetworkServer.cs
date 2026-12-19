@@ -2143,6 +2143,14 @@ public class NetworkServer : NetworkManager
                 var jobOverview = networkedJob.JobOverview.GetTrackedItem<JobOverview>();
                 if (jobOverview != null)
                 {
+                    JobRejectReason rejectReason = GetJobRejectReason(jobOverview.job);
+                    if (rejectReason != JobRejectReason.None)
+                    {
+                        Log($"Refused job {networkedJob.Job?.ID} for {player.DisplayName}: {rejectReason}");
+                        SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, RejectReason = rejectReason }, DeliveryMethod.ReliableOrdered);
+                        return;
+                    }
+
                     networkedStationController.JobValidator.ProcessJobOverview(jobOverview);
                     return;
                 }
@@ -2164,6 +2172,27 @@ public class NetworkServer : NetworkManager
         }
 
         //SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, Invalid = false }, DeliveryMethod.ReliableUnordered);
+    }
+
+    // Same checks and order as JobValidator.ProcessJobOverview, so the client can print the matching report itself
+    private static JobRejectReason GetJobRejectReason(Job job)
+    {
+        if (job.State != JobState.Available)
+            return JobRejectReason.None;
+
+        if (!DV.Common.GameFeatureFlags.IsAllowed(DV.Common.GameFeatureFlags.Flag.UseJobValidator))
+            return JobRejectReason.TutorialRestricted;
+
+        if (JobsManager.Instance.currentJobs.Count >= LicenseManager.Instance.GetNumberOfAllowedConcurrentJobs())
+            return JobRejectReason.ConcurrentJobsLimit;
+
+        if (!LicenseManager.Instance.IsLicensedForJob(JobLicenseType_v2.ToV2List(job.requiredLicenses)))
+            return JobRejectReason.MissingLicense;
+
+        if (!CareerManagerDebtController.Instance.IsPlayerAllowedToTakeJob())
+            return JobRejectReason.Debt;
+
+        return JobRejectReason.None;
     }
 
     private void OnServerboundJobsRequestPacket(ServerboundJobsRequestPacket packet, ITransportPeer peer)

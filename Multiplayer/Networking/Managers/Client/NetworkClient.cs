@@ -1,4 +1,5 @@
 using DV;
+using DV.Booklets;
 using DV.Common;
 using DV.Customization.Paint;
 using DV.Damage;
@@ -29,6 +30,7 @@ using Multiplayer.Components.Networking.World;
 using Multiplayer.Components.SaveGame;
 using Multiplayer.Networking.Data;
 using Multiplayer.Networking.Data.Items;
+using Multiplayer.Networking.Data.Jobs;
 using Multiplayer.Networking.Data.Player;
 using Multiplayer.Networking.Data.Train;
 using Multiplayer.Networking.Data.World;
@@ -1413,12 +1415,55 @@ public class NetworkClient : NetworkManager
 
     private void OnClientboundJobValidateResponsePacket(ClientboundJobValidateResponsePacket packet)
     {
-        Log($"Job validation response received JobNetId: {packet.JobNetId}, Status: {packet.Invalid}");
+        Log($"Job validation response received JobNetId: {packet.JobNetId}, Status: {packet.Invalid}, Reject reason: {packet.RejectReason}");
 
         if (!NetworkedJob.Get(packet.JobNetId, out NetworkedJob networkedJob))
             return;
 
+        if (packet.RejectReason != JobRejectReason.None)
+        {
+            PrintJobRejection(networkedJob, packet.RejectReason);
+            return;
+        }
+
         Object.Destroy(networkedJob.gameObject);
+    }
+
+    private void PrintJobRejection(NetworkedJob networkedJob, JobRejectReason reason)
+    {
+        JobValidator validator = networkedJob.JobValidator;
+        if (validator != null)
+        {
+            Vector3 position = validator.bookletPrinter.spawnAnchor.position;
+            Quaternion rotation = validator.bookletPrinter.spawnAnchor.rotation;
+            Transform parent = WorldMover.OriginShiftParent;
+
+            switch (reason)
+            {
+                case JobRejectReason.TutorialRestricted:
+                    BookletCreator.CreateTutorialWarningReport(position, rotation, parent);
+                    break;
+                case JobRejectReason.ConcurrentJobsLimit:
+                    BookletCreator.CreateMissingLicenseReport(networkedJob.Job, false, position, rotation, parent);
+                    break;
+                case JobRejectReason.MissingLicense:
+                    BookletCreator.CreateMissingLicenseReport(networkedJob.Job, true, position, rotation, parent);
+                    break;
+                case JobRejectReason.Debt:
+                    BookletCreator.CreateDebtWarningReport(position, rotation, parent);
+                    break;
+            }
+
+            validator.bookletPrinter.Print();
+        }
+        else
+        {
+            LogWarning($"Job {networkedJob.Job?.ID} was refused ({reason}), but the validator is unknown; no report printed");
+        }
+
+        // The pending validation coroutine plays the error sound once it sees a rejected response
+        networkedJob.ValidatorResponseReceived = true;
+        networkedJob.ValidationAccepted = false;
     }
 
     private void OnCommonPitStopInteractionPacket(CommonPitStopInteractionPacket packet)

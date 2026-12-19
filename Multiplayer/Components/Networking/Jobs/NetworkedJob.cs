@@ -378,6 +378,11 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
         }
     }
 
+    public bool HasReport(ushort itemNetId)
+    {
+        return JobReports.Exists(report => report != null && report.NetId == itemNetId);
+    }
+
     public void RemoveReport(NetworkedItem item)
     {
 
