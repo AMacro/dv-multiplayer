@@ -10,6 +10,7 @@ using DV;
 using DV.CabControls;
 using DV.Interaction;
 using Multiplayer.Networking.Data.Items;
+using Multiplayer.Components.SaveGame;
 
 namespace Multiplayer.Components.Networking.World;
 
@@ -47,6 +48,13 @@ public class NetworkedItemManager : SingletonBehaviour<NetworkedItemManager>
     private readonly HashSet<NetworkedItem> pendingRegistrationItems = [];
     private ushort nextTemporaryId = 1;
     private readonly List<ItemUpdateData> clientDestroyedItems = [];
+
+    // The player's inventory is reported to the host, which saves it for the player's next visit
+    private const float INVENTORY_CHECK_INTERVAL = 1f;
+    private const float INVENTORY_FORCE_INTERVAL = 30f;
+    private float nextInventoryCheck;
+    private float lastInventorySend;
+    private string lastInventorySignature;
 
     /*
      * Common
@@ -489,6 +497,36 @@ public class NetworkedItemManager : SingletonBehaviour<NetworkedItemManager>
 
         if (changedItems.Count > 0)
             NetworkLifecycle.Instance.Client.SendItemsChangePacket(changedItems);
+
+        ReportInventory();
+    }
+
+    private void ReportInventory()
+    {
+        if (Time.time < nextInventoryCheck || StartingItemsController.Instance == null || !StartingItemsController.Instance.itemsLoaded)
+            return;
+
+        nextInventoryCheck = Time.time + INVENTORY_CHECK_INTERVAL;
+
+        try
+        {
+            var inventory = PlayerInventorySerializer.CaptureLocalInventory();
+            if (inventory == null)
+                return;
+
+            string signature = Newtonsoft.Json.JsonConvert.SerializeObject(inventory.Select(i => (i.itemPrefabName, i.inventorySlotIndex, i.inLockedSlot, i.isDropped, i.isGrabbed, i.state?.ToString(Newtonsoft.Json.Formatting.None))));
+
+            if (signature == lastInventorySignature && Time.time - lastInventorySend < INVENTORY_FORCE_INTERVAL)
+                return;
+
+            lastInventorySignature = signature;
+            lastInventorySend = Time.time;
+            NetworkLifecycle.Instance.Client.SendPlayerInventory(PlayerInventorySerializer.ToNetwork(inventory));
+        }
+        catch (Exception ex)
+        {
+            Multiplayer.LogWarning($"NetworkedItemManager.ReportInventory() {ex.Message}");
+        }
     }
 
     private ushort NextTemporaryId()

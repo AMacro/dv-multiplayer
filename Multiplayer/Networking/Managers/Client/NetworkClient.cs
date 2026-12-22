@@ -2062,6 +2062,11 @@ public class NetworkClient : NetworkManager
         }, DeliveryMethod.ReliableOrdered);
     }
 
+    public void SendPlayerInventory(PlayerItemSaveData[] items)
+    {
+        SendPacketToServer(new ServerboundPlayerInventoryPacket { Items = items }, DeliveryMethod.ReliableOrdered);
+    }
+
     public void SendItemsChangePacket(List<ItemUpdateData> items)
     {
         Log($"Sending CommonItemChangePacket with {items.Count()} items");

@@ -7,6 +7,8 @@ using Multiplayer.Components.Networking;
 using Multiplayer.Networking.Data;
 using Newtonsoft.Json.Linq;
 using System;
+using System.Collections.Generic;
+using Multiplayer.Networking.Data.Items;
 
 namespace Multiplayer.Components.SaveGame;
 
@@ -14,6 +16,10 @@ public class NetworkedSaveGameManager : SingletonBehaviour<NetworkedSaveGameMana
 {
     private const string ROOT_KEY = "Multiplayer";
     private const string PLAYERS_KEY = "Players";
+    private const string INVENTORY_KEY = "Inventory";
+
+    // Latest inventory reported by each connected player, written to the save with the rest of their data
+    private readonly Dictionary<Guid, List<StorageItemData>> playerInventories = [];
 
     protected override void Awake()
     {
@@ -71,10 +77,18 @@ public class NetworkedSaveGameManager : SingletonBehaviour<NetworkedSaveGameMana
             if (player.Peer == NetworkLifecycle.Instance.Server.SelfPeer || player.LoadingState != PlayerLoadingState.Complete)
                 continue;
 
+            JObject previousData = players.GetJObject(player.Guid.ToString());
+
             JObject playerData = [];
             playerData.SetVector3(SaveGameKeys.Player_position, player.AbsoluteWorldPosition);
             playerData.SetFloat(SaveGameKeys.Player_rotation, player.WorldRotationY);
-            //store inventory see StorageSerializer.SaveStorage()
+
+            // Same format as the game's own inventory save (StorageSerializer.SaveStorage)
+            if (playerInventories.TryGetValue(player.Guid, out var inventory))
+                playerData.SetObjectViaJSON(INVENTORY_KEY, inventory);
+            else if (previousData?[INVENTORY_KEY] != null)
+                playerData[INVENTORY_KEY] = previousData[INVENTORY_KEY];
+
             players.SetJObject(player.Guid.ToString(), playerData);
         }
 
@@ -85,6 +99,34 @@ public class NetworkedSaveGameManager : SingletonBehaviour<NetworkedSaveGameMana
     public JObject Server_GetPlayerData(SaveGameData data, Guid guid)
     {
         return data?.GetJObject(ROOT_KEY)?.GetJObject(PLAYERS_KEY)?.GetJObject(guid.ToString());
+    }
+
+    public void Server_SetPlayerInventory(Guid guid, List<StorageItemData> items)
+    {
+        playerInventories[guid] = items ?? [];
+    }
+
+    /// <summary>
+    /// The items a player should load with: their latest reported inventory, otherwise the one in the save,
+    /// otherwise (a new player) the default kit.
+    /// </summary>
+    public PlayerItemSaveData[] Server_GetPlayerInventory(JObject playerData, Guid guid)
+    {
+        if (playerInventories.TryGetValue(guid, out var cached))
+            return PlayerInventorySerializer.ToNetwork(cached);
+
+        try
+        {
+            List<StorageItemData> saved = playerData?[INVENTORY_KEY] != null ? playerData.GetObjectViaJSON<List<StorageItemData>>(INVENTORY_KEY) : null;
+            if (saved != null)
+                return PlayerInventorySerializer.ToNetwork(saved);
+        }
+        catch (Exception ex)
+        {
+            Multiplayer.LogWarning($"Failed to load the saved inventory of player {guid}: {ex.Message}");
+        }
+
+        return PlayerInventorySerializer.GetDefaultKit();
     }
 
     #endregion
