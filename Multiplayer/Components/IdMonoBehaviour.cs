@@ -19,10 +19,32 @@ public abstract class IdMonoBehaviour<T, I> : MonoBehaviour where T : struct whe
         set {
             if (_netId.Equals(value))
                 return;
-            if ((_netId as dynamic).CompareTo(default(T)) != 0)
-                idPool.ReleaseId(_netId);
-            Register(value);
+
+            Unregister();
+
+            if (!value.Equals(default(T)))
+                Register(value);
         }
+    }
+
+    /// <summary>
+    /// Removes this object's current id from the lookup and, where ids are issued locally, returns it to the pool.
+    /// Without this, an object that changes id (e.g. an item returned to a client-side cache) or is destroyed
+    /// stays reachable under its old id, and later packets for that id are applied to the wrong object.
+    /// </summary>
+    private void Unregister()
+    {
+        if (_netId.Equals(default(T)))
+            return;
+
+        if (indexToObject.TryGetValue(_netId, out var registered) && ReferenceEquals(registered, this))
+            indexToObject.Remove(_netId);
+
+        // Server-authoritative ids are only issued by the host; clients must not recycle them locally
+        if (!IsIdServerAuthoritative || NetworkLifecycle.Instance.IsHost())
+            idPool.ReleaseId(_netId);
+
+        _netId = default;
     }
 
     protected abstract bool IsIdServerAuthoritative { get; }
@@ -55,16 +77,33 @@ public abstract class IdMonoBehaviour<T, I> : MonoBehaviour where T : struct whe
 
     public void Register(T id)
     {
+        if (!_netId.Equals(default(T)) && !_netId.Equals(id))
+            Unregister();
+
         _netId = id;
         indexToObject[id] = this;
     }
 
+    /// <summary>
+    /// Issues a fresh id from the local pool. For server-authoritative types this must only be called on the host.
+    /// </summary>
+    public void AssignNewId()
+    {
+        Register(idPool.NextId);
+    }
+
     protected virtual void OnDestroy()
     {
-        idPool.ReleaseId(NetId);
-        if (!UnloadWatcher.isUnloading)
+        if (UnloadWatcher.isQuitting)
             return;
-        idPool.Reset();
-        indexToObject.Clear();
+
+        if (UnloadWatcher.isUnloading)
+        {
+            idPool.Reset();
+            indexToObject.Clear();
+            return;
+        }
+
+        Unregister();
     }
 }
