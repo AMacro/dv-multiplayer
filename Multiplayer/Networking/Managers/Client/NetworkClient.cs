@@ -256,6 +256,8 @@ public class NetworkClient : NetworkManager
         // World Sync
         netPacketProcessor.SubscribeNetSerializable<CommonItemChangePacket>(OnCommonItemChangePacket);
         netPacketProcessor.SubscribeReusable<ClientboundItemRegisteredPacket>(OnClientboundItemRegisteredPacket);
+        netPacketProcessor.SubscribeReusable<ClientboundShopBasketPacket>(ShopSync.Client_ApplyBasket);
+        netPacketProcessor.SubscribeReusable<ClientboundShopStockPacket>(ShopSync.Client_ApplyStock);
         netPacketProcessor.SubscribeReusable<CommonPitStopInteractionPacket>(OnCommonPitStopInteractionPacket);
         netPacketProcessor.SubscribeNetSerializable<CommonPitStopPlugInteractionPacket>(OnCommonPitStopPlugInteractionPacket);
         netPacketProcessor.SubscribeReusable<ClientboundPitStopBulkUpdatePacket>(OnClientboundPitStopBulkUpdatePacket);
@@ -2060,6 +2062,11 @@ public class NetworkClient : NetworkManager
             Rotation = rotation,
 
         }, DeliveryMethod.ReliableOrdered);
+    }
+
+    public void SendShopScan(ushort shopIndex, ushort moduleIndex)
+    {
+        SendPacketToServer(new ServerboundShopScanPacket { ShopIndex = shopIndex, ModuleIndex = moduleIndex }, DeliveryMethod.ReliableOrdered);
     }
 
     public void SendStashMoney(ushort itemNetId)

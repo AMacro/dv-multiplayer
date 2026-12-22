@@ -6,6 +6,7 @@ using Multiplayer.Networking.Data;
 using Multiplayer.Networking.Managers.Server;
 using Multiplayer.Networking.Packets.Common;
 using Multiplayer.Utils;
+using Multiplayer.Patches.World;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -123,6 +124,13 @@ public class NetworkedCashRegisterWithModules : IdMonoBehaviour<ushort, Networke
 
     private void CullingManager_PlayerEnteredActivationRegion(ServerPlayer serverPlayer)
     {
+        if (IsShopRegister)
+        {
+            var basket = ShopSync.GetBasket(ShopSync.GetShop(CashRegister));
+            if (basket != null && basket.UnitsToBuy.Any(u => u > 0f))
+                NetworkLifecycle.Instance.Server.SendShopBasket(basket, serverPlayer);
+        }
+
         if (CashRegister.DepositedCash > 0f)
         {
             NetworkLifecycle.Instance.Server.SendCashRegisterAction
@@ -290,6 +298,10 @@ public class NetworkedCashRegisterWithModules : IdMonoBehaviour<ushort, Networke
             case CashRegisterAction.SetFunds:
                 Multiplayer.LogDebug(() => $"NetworkedCashRegisterWithModules.Client_ProcessCashRegisterAction({action}, {amount}) Setting deposited cash.");
                 CashRegister?.SetCash(amount);
+
+                // This is the host's answer to AddCash
+                isAddingCash = false;
+                pendingCashToAdd = 0;
 
                 break;
 

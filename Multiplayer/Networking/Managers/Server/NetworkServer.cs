@@ -202,6 +202,7 @@ public class NetworkServer : NetworkManager
         netPacketProcessor.SubscribeReusable<ServerboundPlayerPositionPacket, ITransportPeer>(OnServerboundPlayerPositionPacket);
         netPacketProcessor.SubscribeReusable<ServerboundPlayerInventoryPacket, ITransportPeer>(OnServerboundPlayerInventoryPacket);
         netPacketProcessor.SubscribeReusable<ServerboundStashMoneyPacket, ITransportPeer>(OnServerboundStashMoneyPacket);
+        netPacketProcessor.SubscribeReusable<ServerboundShopScanPacket, ITransportPeer>(OnServerboundShopScanPacket);
         netPacketProcessor.SubscribeReusable<ServerboundLicensePurchaseRequestPacket, ITransportPeer>(OnServerboundLicensePurchaseRequestPacket);
         netPacketProcessor.SubscribeReusable<ServerboundPlayerPreferenceUpdatePacket, ITransportPeer>(OnServerboundPlayerPreferenceUpdatePacket);
 
@@ -1056,6 +1057,19 @@ public class NetworkServer : NetworkManager
         }
     }
 
+    public void SendShopBasket(ClientboundShopBasketPacket packet, ServerPlayer player = null)
+    {
+        if (player != null)
+            SendPacket(player.Peer, packet, DeliveryMethod.ReliableOrdered);
+        else
+            SendPacketToAll(packet, DeliveryMethod.ReliableOrdered, PlayerLoadingState.ReadyForWorldState, excludeSelf: true);
+    }
+
+    public void SendShopStock(ClientboundShopStockPacket packet)
+    {
+        SendPacketToAll(packet, DeliveryMethod.ReliableOrdered, PlayerLoadingState.ReadyForWorldState, excludeSelf: true);
+    }
+
     public void SendItemRegistered(ServerPlayer player, ushort temporaryId, ushort netId)
     {
         if (player?.Peer == null || player.Peer == SelfPeer)
@@ -1370,6 +1384,11 @@ public class NetworkServer : NetworkManager
                     }, DeliveryMethod.ReliableOrdered);
                 }
 
+                // Send shop stock
+                var shopStock = ShopSync.GetStock();
+                if (shopStock != null)
+                    SendPacket(peer, shopStock, DeliveryMethod.ReliableOrdered);
+
                 break;
 
             case PlayerLoadingState.ReadyForTrainSets:
@@ -1516,6 +1535,14 @@ public class NetworkServer : NetworkManager
 
         if (amount > double.Epsilon)
             Inventory.Instance.AddMoney(amount); // broadcast to everyone through MoneyChanged
+    }
+
+    private void OnServerboundShopScanPacket(ServerboundShopScanPacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+            return;
+
+        ShopSync.Server_ProcessScan(player, packet);
     }
 
     private void OnServerboundPlayerPositionPacket(ServerboundPlayerPositionPacket packet, ITransportPeer peer)
