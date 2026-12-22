@@ -20,6 +20,7 @@ using Multiplayer.Components.Networking;
 using Multiplayer.Components.Networking.Jobs;
 using Multiplayer.Components.Networking.Train;
 using Multiplayer.Components.Networking.World;
+using Multiplayer.Components.SaveGame;
 using Multiplayer.ModCompatibility;
 using Multiplayer.Networking.Data;
 using Multiplayer.Networking.Data.Items;
@@ -199,6 +200,9 @@ public class NetworkServer : NetworkManager
 
         // Player
         netPacketProcessor.SubscribeReusable<ServerboundPlayerPositionPacket, ITransportPeer>(OnServerboundPlayerPositionPacket);
+        netPacketProcessor.SubscribeReusable<ServerboundPlayerInventoryPacket, ITransportPeer>(OnServerboundPlayerInventoryPacket);
+        netPacketProcessor.SubscribeReusable<ServerboundStashMoneyPacket, ITransportPeer>(OnServerboundStashMoneyPacket);
+        netPacketProcessor.SubscribeReusable<ServerboundShopScanPacket, ITransportPeer>(OnServerboundShopScanPacket);
         netPacketProcessor.SubscribeReusable<ServerboundLicensePurchaseRequestPacket, ITransportPeer>(OnServerboundLicensePurchaseRequestPacket);
         netPacketProcessor.SubscribeReusable<ServerboundPlayerPreferenceUpdatePacket, ITransportPeer>(OnServerboundPlayerPreferenceUpdatePacket);
 
@@ -340,6 +344,9 @@ public class NetworkServer : NetworkManager
             LogWarning($"Peer {peer.GetType()}, peerId: {peer.Id} disconnected but no player found");
         else
             Log($"Player {player?.Username} disconnected: {disconnectReason}");
+
+        if (player == null)
+            return;
 
         if (WorldStreamingInit.isLoaded)
             SaveGameManager.Instance.UpdateInternalData();
@@ -1050,6 +1057,27 @@ public class NetworkServer : NetworkManager
         }
     }
 
+    public void SendShopBasket(ClientboundShopBasketPacket packet, ServerPlayer player = null)
+    {
+        if (player != null)
+            SendPacket(player.Peer, packet, DeliveryMethod.ReliableOrdered);
+        else
+            SendPacketToAll(packet, DeliveryMethod.ReliableOrdered, PlayerLoadingState.ReadyForWorldState, excludeSelf: true);
+    }
+
+    public void SendShopStock(ClientboundShopStockPacket packet)
+    {
+        SendPacketToAll(packet, DeliveryMethod.ReliableOrdered, PlayerLoadingState.ReadyForWorldState, excludeSelf: true);
+    }
+
+    public void SendItemRegistered(ServerPlayer player, ushort temporaryId, ushort netId)
+    {
+        if (player?.Peer == null || player.Peer == SelfPeer)
+            return;
+
+        SendPacket(player.Peer, new ClientboundItemRegisteredPacket { TemporaryId = temporaryId, NetId = netId }, DeliveryMethod.ReliableOrdered);
+    }
+
     public void SendPitStopBulkDataPacket(ushort netId, int carCount, int carIndex, int faucetNotch, LocoResourceModuleData[] stationData, PitStopPlugData[] plugData, ServerPlayer player)
     {
         LogDebug(() => $"SendPitStopBulkDataPacket({netId}, {carCount}, {carIndex}, {faucetNotch}, {stationData.Count()}, {plugData.Count()}, {player})");
@@ -1356,6 +1384,11 @@ public class NetworkServer : NetworkManager
                     }, DeliveryMethod.ReliableOrdered);
                 }
 
+                // Send shop stock
+                var shopStock = ShopSync.GetStock();
+                if (shopStock != null)
+                    SendPacket(peer, shopStock, DeliveryMethod.ReliableOrdered);
+
                 break;
 
             case PlayerLoadingState.ReadyForTrainSets:
@@ -1473,6 +1506,43 @@ public class NetworkServer : NetworkManager
             SendPacket(peer, new ClientboundRemoveLoadingScreenPacket(), DeliveryMethod.ReliableOrdered);
             PlayerReady?.Invoke(player);
         }
+    }
+
+    private void OnServerboundPlayerInventoryPacket(ServerboundPlayerInventoryPacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+            return;
+
+        NetworkedSaveGameManager.Instance.Server_SetPlayerInventory(player.Guid, PlayerInventorySerializer.FromNetwork(packet.Items ?? []));
+    }
+
+    private void OnServerboundStashMoneyPacket(ServerboundStashMoneyPacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+            return;
+
+        // The host's copy decides the amount; if it is gone, someone else already took it
+        if (!NetworkedItem.TryGet(packet.ItemNetId, out NetworkedItem netItem) || !netItem.TryGetComponent(out IMoney money) || !money.ShouldDestroyOnUse)
+        {
+            LogDebug(() => $"{player.Username} stashed banknote {packet.ItemNetId}, but it no longer exists");
+            return;
+        }
+
+        double amount = money.TrySpend(money.Amount);
+        LogDebug(() => $"{player.Username} stashed banknote {packet.ItemNetId} worth {amount}");
+
+        UnityEngine.Object.Destroy(netItem.gameObject);
+
+        if (amount > double.Epsilon)
+            Inventory.Instance.AddMoney(amount); // broadcast to everyone through MoneyChanged
+    }
+
+    private void OnServerboundShopScanPacket(ServerboundShopScanPacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+            return;
+
+        ShopSync.Server_ProcessScan(player, packet);
     }
 
     private void OnServerboundPlayerPositionPacket(ServerboundPlayerPositionPacket packet, ITransportPeer peer)
@@ -2231,41 +2301,10 @@ public class NetworkServer : NetworkManager
 
     private void OnCommonItemChangePacket(CommonItemChangePacket packet, ITransportPeer peer)
     {
-        //if(!TryGetServerPlayer(peer, out var player))
-        //    return;
+        if (!TryGetServerPlayer(peer, out var player))
+            return;
 
-        //LogDebug(()=>$"OnCommonItemChangePacket({packet?.Items?.Count}, {peer.Id} (\"{player.Username}\"))");
-
-        //LogDebug(() =>
-        //{
-        //    string debug = "";
-
-        //    foreach (var item in packet?.Items)
-        //    {
-        //        debug += "UpdateType: " + item?.UpdateType + "\r\n";
-        //        debug += "itemNetId: " + item?.ItemNetId + "\r\n";
-        //        debug += "PrefabName: " + item?.PrefabName + "\r\n";
-        //        debug += "Equipped: " + item?.ItemState + "\r\n";
-        //        debug += "Position: " + item?.ItemPosition + "\r\n";
-        //        debug += "Rotation: " + item?.ItemRotation + "\r\n";
-        //        debug += "ThrowDirection: " + item?.ThrowDirection + "\r\n";
-        //        debug += "Player: " + item?.Player + "\r\n";
-        //        debug += "CarNetId: " + item?.CarNetId + "\r\n";
-        //        debug += "AttachedFront: " + item?.AttachedFront + "\r\n";
-
-        //        debug += "States:";
-
-        //        if (item.States != null)
-        //            foreach (var state in item?.States)
-        //                debug += "\r\n\t" + state.Key + ": " + state.Value;
-        //    }
-
-        //    return debug;
-        //}
-
-        //);
-
-        //NetworkedItemManager.Instance.ReceiveSnapshots(packet.Items, player);
+        NetworkedItemManager.Instance.ReceiveSnapshots(packet.Items, player);
     }
 
     private void OnCommonCashRegisterWithModulesActionPacket(CommonCashRegisterWithModulesActionPacket packet, ITransportPeer peer)
