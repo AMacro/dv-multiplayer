@@ -255,6 +255,7 @@ public class NetworkClient : NetworkManager
 
         // World Sync
         netPacketProcessor.SubscribeNetSerializable<CommonItemChangePacket>(OnCommonItemChangePacket);
+        netPacketProcessor.SubscribeReusable<ClientboundItemRegisteredPacket>(OnClientboundItemRegisteredPacket);
         netPacketProcessor.SubscribeReusable<CommonPitStopInteractionPacket>(OnCommonPitStopInteractionPacket);
         netPacketProcessor.SubscribeNetSerializable<CommonPitStopPlugInteractionPacket>(OnCommonPitStopPlugInteractionPacket);
         netPacketProcessor.SubscribeReusable<ClientboundPitStopBulkUpdatePacket>(OnClientboundPitStopBulkUpdatePacket);
@@ -1455,6 +1456,11 @@ public class NetworkClient : NetworkManager
     }
 
 
+    private void OnClientboundItemRegisteredPacket(ClientboundItemRegisteredPacket packet)
+    {
+        NetworkedItemManager.Instance.Client_OnItemRegistered(packet.TemporaryId, packet.NetId);
+    }
+
     private void OnCommonItemChangePacket(CommonItemChangePacket packet)
     {
         //LogDebug(() => $"OnCommonItemChangePacket({packet?.Items?.Count})");
@@ -1489,7 +1495,7 @@ public class NetworkClient : NetworkManager
         //    return debug;
         //});
 
-        //NetworkedItemManager.Instance.ReceiveSnapshots(packet.Items, null);
+        NetworkedItemManager.Instance.ReceiveSnapshots(packet.Items, null);
     }
 
     private void OnCommonPaintThemePacket(CommonPaintThemePacket packet)
