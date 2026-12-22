@@ -2062,6 +2062,11 @@ public class NetworkClient : NetworkManager
         }, DeliveryMethod.ReliableOrdered);
     }
 
+    public void SendStashMoney(ushort itemNetId)
+    {
+        SendPacketToServer(new ServerboundStashMoneyPacket { ItemNetId = itemNetId }, DeliveryMethod.ReliableOrdered);
+    }
+
     public void SendPlayerInventory(PlayerItemSaveData[] items)
     {
         SendPacketToServer(new ServerboundPlayerInventoryPacket { Items = items }, DeliveryMethod.ReliableOrdered);

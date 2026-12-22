@@ -201,6 +201,7 @@ public class NetworkServer : NetworkManager
         // Player
         netPacketProcessor.SubscribeReusable<ServerboundPlayerPositionPacket, ITransportPeer>(OnServerboundPlayerPositionPacket);
         netPacketProcessor.SubscribeReusable<ServerboundPlayerInventoryPacket, ITransportPeer>(OnServerboundPlayerInventoryPacket);
+        netPacketProcessor.SubscribeReusable<ServerboundStashMoneyPacket, ITransportPeer>(OnServerboundStashMoneyPacket);
         netPacketProcessor.SubscribeReusable<ServerboundLicensePurchaseRequestPacket, ITransportPeer>(OnServerboundLicensePurchaseRequestPacket);
         netPacketProcessor.SubscribeReusable<ServerboundPlayerPreferenceUpdatePacket, ITransportPeer>(OnServerboundPlayerPreferenceUpdatePacket);
 
@@ -1494,6 +1495,27 @@ public class NetworkServer : NetworkManager
             return;
 
         NetworkedSaveGameManager.Instance.Server_SetPlayerInventory(player.Guid, PlayerInventorySerializer.FromNetwork(packet.Items ?? []));
+    }
+
+    private void OnServerboundStashMoneyPacket(ServerboundStashMoneyPacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+            return;
+
+        // The host's copy decides the amount; if it is gone, someone else already took it
+        if (!NetworkedItem.TryGet(packet.ItemNetId, out NetworkedItem netItem) || !netItem.TryGetComponent(out IMoney money) || !money.ShouldDestroyOnUse)
+        {
+            LogDebug(() => $"{player.Username} stashed banknote {packet.ItemNetId}, but it no longer exists");
+            return;
+        }
+
+        double amount = money.TrySpend(money.Amount);
+        LogDebug(() => $"{player.Username} stashed banknote {packet.ItemNetId} worth {amount}");
+
+        UnityEngine.Object.Destroy(netItem.gameObject);
+
+        if (amount > double.Epsilon)
+            Inventory.Instance.AddMoney(amount); // broadcast to everyone through MoneyChanged
     }
 
     private void OnServerboundPlayerPositionPacket(ServerboundPlayerPositionPacket packet, ITransportPeer peer)
