@@ -124,12 +124,21 @@ public class ClientPlayerManager : IDisposable
             player.CrewName = crewName;
 
         if (preferences.TryGetValue(PlayerPreference.CharacterModel, out string characterId))
+        OnPlayerPrefsUpdated?.Invoke(player);
+    public void ChangeModel(byte playerId, string characterId, string sha256Hash)
+    {
+        if (!TryGetPlayer(playerId, out NetworkedPlayer player))
+            return;
+        if (!Multiplayer.PlayerModelRegistry.TryGetModelById(out var model, characterId, sha256Hash))
         {
-            var model = Multiplayer.PlayerModelRegistry.GetModelById(characterId);
+            Multiplayer.Log($"Model with characterId {characterId} and SHA256 hash {sha256Hash} not found in registry. Requesting from server.");
+        }
+        else
+        {
             player.ChangeModel(model.Prefab);
         }
+    }
 
-        OnPlayerPrefsUpdated?.Invoke(player);
     }
 
     private IEnumerator CullingCoro()

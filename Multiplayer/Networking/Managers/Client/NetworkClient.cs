@@ -33,10 +33,12 @@ using Multiplayer.Networking.Data.Train;
 using Multiplayer.Networking.Data.World;
 using Multiplayer.Networking.Packets.Clientbound;
 using Multiplayer.Networking.Packets.Clientbound.Jobs;
+using Multiplayer.Networking.Packets.Clientbound.Player;
 using Multiplayer.Networking.Packets.Clientbound.SaveGame;
 using Multiplayer.Networking.Packets.Clientbound.Train;
 using Multiplayer.Networking.Packets.Clientbound.World;
 using Multiplayer.Networking.Packets.Common;
+using Multiplayer.Networking.Packets.Common.PlayerModel;
 using Multiplayer.Networking.Packets.Common.Train;
 using Multiplayer.Networking.Packets.Serverbound;
 using Multiplayer.Networking.Packets.Serverbound.Jobs;
@@ -165,10 +167,11 @@ public class NetworkClient : NetworkManager
     {
         Dictionary<PlayerPreference, string> preferences = [];
 
-        if (settings.CharacterId != characterModelId)
+        if (settings.CharacterId != characterModelId || settings.CharacterSHA256 != characterSHA256)
         {
             characterModelId = settings.CharacterId;
-            preferences[PlayerPreference.CharacterModel] = characterModelId;
+            characterSHA256 = settings.CharacterSHA256;
+            SendModelChange(characterModelId, characterSHA256);
         }
 
         if (preferences.Count > 0)
@@ -205,6 +208,7 @@ public class NetworkClient : NetworkManager
 
         netPacketProcessor.SubscribeReusable<ClientboundPlayerPositionPacket>(OnClientboundPlayerPositionPacket);
         netPacketProcessor.SubscribeReusable<ClientboundPlayerPreferencesUpdatePacket>(OnClientboundPlayerPreferencesUpdatePacket);
+        netPacketProcessor.SubscribeReusable<CommonModelChangePacket>(OnCommonModelChangePacket);
 
 
         // Train Sync
@@ -616,6 +620,12 @@ public class NetworkClient : NetworkManager
         }
 
         ClientPlayerManager.UpdatePreferences(packet.PlayerId, packet.GetPreferencesDictionary());
+    }
+
+    private void OnCommonModelChangePacket(CommonModelChangePacket packet)
+    {
+        Log($"Received model change for '{packet.PlayerId}'");
+        ClientPlayerManager.ChangeModel(packet.PlayerId, packet.CharacterId, packet.SHA256Hash);
     }
 
     private void OnClientboundPingUpdatePacket(ClientboundPingUpdatePacket packet)
@@ -1670,6 +1680,16 @@ public class NetworkClient : NetworkManager
             PreferenceKeys = Array.ConvertAll(preferences.Keys.ToArray(), item => (byte)item),
             PreferenceValues = preferences.Values.ToArray()
         }, DeliveryMethod.ReliableOrdered);
+    }
+
+    public void SendModelChange(string characterId, string sha256Hash)
+    {
+        var packet = new CommonModelChangePacket
+        {
+            CharacterId = characterId,
+            SHA256Hash = sha256Hash
+        };
+        SendPacketToServer(packet, DeliveryMethod.ReliableOrdered);
     }
 
     public void SendTimeAdvance(float amountOfTimeToSkipInSeconds)

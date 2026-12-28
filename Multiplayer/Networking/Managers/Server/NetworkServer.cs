@@ -30,10 +30,12 @@ using Multiplayer.Networking.Data.Train;
 using Multiplayer.Networking.Data.World;
 using Multiplayer.Networking.Packets.Clientbound;
 using Multiplayer.Networking.Packets.Clientbound.Jobs;
+using Multiplayer.Networking.Packets.Clientbound.Player;
 using Multiplayer.Networking.Packets.Clientbound.SaveGame;
 using Multiplayer.Networking.Packets.Clientbound.Train;
 using Multiplayer.Networking.Packets.Clientbound.World;
 using Multiplayer.Networking.Packets.Common;
+using Multiplayer.Networking.Packets.Common.PlayerModel;
 using Multiplayer.Networking.Packets.Common.Train;
 using Multiplayer.Networking.Packets.Serverbound;
 using Multiplayer.Networking.Packets.Serverbound.Jobs;
@@ -201,6 +203,7 @@ public class NetworkServer : NetworkManager
         netPacketProcessor.SubscribeReusable<ServerboundPlayerPositionPacket, ITransportPeer>(OnServerboundPlayerPositionPacket);
         netPacketProcessor.SubscribeReusable<ServerboundLicensePurchaseRequestPacket, ITransportPeer>(OnServerboundLicensePurchaseRequestPacket);
         netPacketProcessor.SubscribeReusable<ServerboundPlayerPreferenceUpdatePacket, ITransportPeer>(OnServerboundPlayerPreferenceUpdatePacket);
+        netPacketProcessor.SubscribeReusable<CommonModelChangePacket, ITransportPeer>(OnCommonModelChangePacket);
 
 
         // Train
@@ -1521,6 +1524,24 @@ public class NetworkServer : NetworkManager
 
         // Store the characterId for other players connecting to the server
         if (packet.GetPreferencesDictionary().TryGetValue(PlayerPreference.CharacterModel, out string characterId))
+    private void OnCommonModelChangePacket(CommonModelChangePacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+        {
+            LogWarning($"Received Model Change from {peer.GetType()}, peerId: {peer.Id}, but could not find matching player.");
+            return;
+        }
+
+        packet.PlayerId = player.PlayerId;
+        player.CharacterId = packet.CharacterId;
+        player.CharacterSHA256 = packet.SHA256Hash;
+
+        if (!Multiplayer.PlayerModelRegistry.TryGetModelById(out _, packet.CharacterId, packet.SHA256Hash) && !string.IsNullOrEmpty(packet.SHA256Hash))
+            SendCharacterRequest(peer, packet.CharacterId, packet.SHA256Hash);
+
+        SendPacketToAll(packet, DeliveryMethod.ReliableOrdered, PlayerLoadingState.Complete, peer);
+    }
+
         {
             player.CharacterId = characterId;
             preferences.Add(PlayerPreference.CharacterModel, characterId);

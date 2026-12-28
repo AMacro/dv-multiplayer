@@ -9,6 +9,7 @@ public class ClientboundPlayerJoinedPacket
     public string Username { get; set; }
     public bool IsVR { get; set; }
     public string CharacterId { get; set; }
+    public string CharacterSHA256 { get; set; }
     public string CrewName { get; set; } = string.Empty;
     public PlayerTrackingData TrackingData { get; set; }
     public PlayerPostureFlags Posture { get; set; }
