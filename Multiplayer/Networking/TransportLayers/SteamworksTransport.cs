@@ -1,14 +1,13 @@
-using LiteNetLib.Utils;
 using LiteNetLib;
-using System;
-using System.Net.Sockets;
-using System.Net;
+using LiteNetLib.Utils;
 using Steamworks;
-using System.Collections.Generic;
 using Steamworks.Data;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using UnityEngine;
-
 
 namespace Multiplayer.Networking.TransportLayers;
 
@@ -27,21 +26,25 @@ public class SteamWorksTransport : ITransport
     private readonly List<SteamServerManager> servers = [];
     private SteamClientManager client;
 
-
     private readonly Dictionary<int, SteamPeer> peerIdToPeer = [];
     private readonly Dictionary<Connection, SteamPeer> connectionToPeer = [];
 
     private int nextPeerId = 1;
 
+    ChannelConfig[] _channels;
+    private int[] _priorities;
+    private ushort[] _weights;
+
     #region ITransport
-    public SteamWorksTransport()
+    public SteamWorksTransport(ChannelConfig[] channels)
     {
-        //static fields for SteamNetworking
+        ExtractChannelConfig(channels);
     }
 
     public bool Start()
     {
         Multiplayer.LogDebug(() => $"SteamWorksTransport.Start()");
+        
         return true;//return Start(0);
     }
 
@@ -179,10 +182,10 @@ public class SteamWorksTransport : ITransport
     }
 
 
-    public void Send(ITransportPeer peer, NetDataWriter writer, DeliveryMethod deliveryMethod)
+    public void Send(ITransportPeer peer, NetDataWriter writer, DeliveryMethod deliveryMethod, byte channel = 0)
     {
         //Multiplayer.LogDebug(() => $"SteamWorksTransport.Send({peer.Id}, {deliveryMethod})");
-        peer.Send(writer, deliveryMethod);
+        peer.Send(writer, deliveryMethod, channel);
     }
 
     public void UpdateSettings(Settings settings)
@@ -201,6 +204,19 @@ public class SteamWorksTransport : ITransport
 
         SteamNetworkingUtils.FakeRecvPacketLag = chance;
         SteamNetworkingUtils.FakeSendPacketLag = chance;
+    }
+
+    private void ExtractChannelConfig(ChannelConfig[] channels)
+    {
+        channels = channels.OrderBy(c => c.Priority).ToArray();
+        _channels = channels;
+        _priorities = new int[channels.Length];
+        _weights = new ushort[channels.Length];
+        for (int i = 0; i < channels.Length; i++)
+        {
+            _priorities[i] = channels[i].Priority;
+            _weights[i] = channels[i].Weight;
+        }
     }
 
     #endregion
@@ -322,7 +338,8 @@ public class SteamWorksTransport : ITransport
 
     private SteamPeer CreatePeer(Connection connection)
     {
-        var peer = new SteamPeer(nextPeerId++, connection);
+        connection.ConfigureConnectionLanes(_priorities, _weights);
+        var peer = new SteamPeer(nextPeerId++, connection, _channels);
         connectionToPeer[connection] = peer;
         peerIdToPeer[peer.Id] = peer;
         return peer;
@@ -387,16 +404,18 @@ public class SteamPeer : ITransportPeer
 {
     private readonly Connection connection;
     private TransportConnectionState _currentState;
+    private readonly ChannelConfig[] _channels;
     public SteamConnectionRequest connectionRequest;
     public int Id { get; }
 
-    public SteamPeer(int id, Connection connection)
+    public SteamPeer(int id, Connection connection, ChannelConfig[] channels)
     {
         Id = (int)id;
         this.connection = connection;
+        _channels = channels;
     }
 
-    public void Send(NetDataWriter writer, DeliveryMethod deliveryMethod)
+    public void Send(NetDataWriter writer, DeliveryMethod deliveryMethod, byte channel = 0)
     {
         //Multiplayer.LogDebug(() => $"SteamPeer.Send({writer.Data.Length})\r\n{Environment.StackTrace}");
         // Map LiteNetLib delivery method to Steam's SendType
@@ -410,7 +429,7 @@ public class SteamPeer : ITransportPeer
             _ => SendType.Reliable
         };
 
-        connection.SendMessage(writer.Data, 0, writer.Length, sendType);
+        connection.SendMessage(writer.Data, 0, writer.Length, sendType, channel);
     }
 
     public void Disconnect(NetDataWriter data = null)
@@ -439,4 +458,40 @@ public class SteamPeer : ITransportPeer
         };
     }
     public TransportConnectionState ConnectionState => _currentState;
+
+    public long GetBufferUsed(NetworkChannel channel = NetworkChannel.GameState, bool ordered = true)
+    {
+        var status = connection.QuickStatus();
+
+        // Steamworks does not provide separate buffer usage for reliable and unreliable messages,
+        // nor does it provide a buffer per channel.
+        return status.PendingReliable + status.PendingUnreliable;
+    }
+
+    public long GetBufferSize(NetworkChannel channel = NetworkChannel.GameState, bool ordered = true)
+    {
+        // Steamworks does not provide separate buffer usage for reliable and unreliable messages,
+        // nor does it provide a buffer per channel.
+        return SteamNetworkingUtils.SendBufferSize;
+    }
+
+    public bool CanFit(int length, NetworkChannel channel = NetworkChannel.GameState, bool ordered = true)
+    {
+        var bufferSize = GetBufferSize(channel, ordered);
+        var bufferUsed = GetBufferUsed(channel, ordered);
+
+        // determine priority
+        int priority = ((int)channel < _channels.Length) ? _channels[(int)channel].Priority : 2;
+
+        // Define maximum buffer fill ratio based on channel priority
+        double maxFillRatio = priority switch
+        {
+            0 => 0.95, // GameState channel 0: 95%
+            1 => 0.85, // FileTransfer channel 1: 85%
+            _ => 0.60  // Voice & Other channels 2+: 60%
+        };
+
+        long allowedBytes = (long)(bufferSize * maxFillRatio);
+        return (bufferUsed + length) <= allowedBytes;
+    }
 }

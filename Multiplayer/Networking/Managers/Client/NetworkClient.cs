@@ -1612,12 +1612,12 @@ public class NetworkClient : NetworkManager
 
     #region Senders
 
-    private void SendPacketToServer<T>(T packet, DeliveryMethod deliveryMethod) where T : class, new()
+    private void SendPacketToServer<T>(T packet, DeliveryMethod deliveryMethod, NetworkChannel channel = NetworkChannel.GameState) where T : class, new()
     {
-        SendPacket(serverPeer, packet, deliveryMethod);
+        SendPacket(serverPeer, packet, deliveryMethod, channel);
     }
 
-    private void SendNetSerializablePacketToServer<T>(T packet, DeliveryMethod deliveryMethod) where T : INetSerializable, new()
+    private void SendNetSerializablePacketToServer<T>(T packet, DeliveryMethod deliveryMethod, NetworkChannel channel = NetworkChannel.GameState) where T : INetSerializable, new()
     {
         SendNetSerializablePacket(serverPeer, packet, deliveryMethod);
     }

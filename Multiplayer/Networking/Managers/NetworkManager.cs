@@ -7,7 +7,6 @@ using Multiplayer.Networking.Data.Jobs;
 using Multiplayer.Networking.Data.Player;
 using Multiplayer.Networking.Data.Train;
 using Multiplayer.Networking.Data.World;
-using Multiplayer.Networking.Packets.Clientbound.Train;
 using Multiplayer.Networking.Serialization;
 using Multiplayer.Networking.TransportLayers;
 using System;
@@ -19,6 +18,13 @@ namespace Multiplayer.Networking.Managers;
 public abstract class NetworkManager
 {
     protected const int LATENCY_FLAG = 150;
+
+    protected static readonly ChannelConfig[] Channels = new ChannelConfig[]
+    {
+        new(priority: (byte)NetworkChannel.GameState, weight: 1),
+        new(priority: (byte)NetworkChannel.FileTransfer, weight: 1), //FileTransfer
+        //new(priority: (byte)NetworkChannel.Voice, weight: 1), //Voice, future use
+    };
 
     protected readonly NetPacketProcessor netPacketProcessor;
     protected readonly NetDataWriter cachedWriter = new();
@@ -35,8 +41,8 @@ public abstract class NetworkManager
     protected NetworkManager(Settings settings)
     {
         netPacketProcessor = new NetPacketProcessor();
-        //transport = new LiteNetLibTransport();
-        transport = new SteamWorksTransport();
+        //transport = new LiteNetLibTransport(Channels);
+        transport = new SteamWorksTransport(Channels);
 
         transport.OnConnectionRequest += OnConnectionRequest;
         transport.OnPeerConnected += OnPeerConnected;
@@ -137,14 +143,14 @@ public abstract class NetworkManager
         return cachedWriter;
     }
 
-    protected void SendPacket<T>(ITransportPeer peer, T packet, DeliveryMethod deliveryMethod) where T : class, new()
+    protected void SendPacket<T>(ITransportPeer peer, T packet, DeliveryMethod deliveryMethod, NetworkChannel channel = NetworkChannel.GameState) where T : class, new()
     {
-        peer?.Send(WritePacket(packet), deliveryMethod);
+        peer?.Send(WritePacket(packet), deliveryMethod, (byte)channel);
     }
 
-    protected void SendNetSerializablePacket<T>(ITransportPeer peer, T packet, DeliveryMethod deliveryMethod) where T : INetSerializable, new()
+    protected void SendNetSerializablePacket<T>(ITransportPeer peer, T packet, DeliveryMethod deliveryMethod, NetworkChannel channel = NetworkChannel.GameState) where T : INetSerializable, new()
     {
-        peer?.Send(WriteNetSerializablePacket(packet), deliveryMethod);
+        peer?.Send(WriteNetSerializablePacket(packet), deliveryMethod, (byte)channel);
     }
 
     //protected void SendUnconnectedPacket<T>(T packet, string ipAddress, int port) where T : class, new()
