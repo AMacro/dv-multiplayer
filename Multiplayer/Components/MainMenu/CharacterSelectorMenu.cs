@@ -6,8 +6,8 @@ using Multiplayer.Utils;
 using MultiplayerCharacter.Physics;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEngine.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Multiplayer.Components.MainMenu;
 
@@ -38,7 +38,7 @@ public class CharacterSelectorMenu : MonoBehaviour
     private ModelRotator modelRotator;
 
     private GameObject previewModel;
-    private List<string> characterIds = [];
+    private List<PlayerModelInfo> characters = [];
     private int defaultModelIndex = 0;
     private int indexFromSettings = 0;
 
@@ -96,7 +96,7 @@ public class CharacterSelectorMenu : MonoBehaviour
         Settings.OnSettingsUpdated += SettingsChanged;
 
         // Find current index based on settings
-        indexFromSettings = characterIds.FindIndex(id => id == Multiplayer.Settings.CharacterId);
+        indexFromSettings = characters.FindIndex(c => c.CharacterId == Multiplayer.Settings.CharacterId && (c.SHA256Hash ?? "") == (Multiplayer.Settings.CharacterSHA256 ?? ""));
 
         if (indexFromSettings < 0)
             indexFromSettings = 0;
@@ -256,7 +256,7 @@ public class CharacterSelectorMenu : MonoBehaviour
         // Create selector
         // Get character names
         var characterMeta = Multiplayer.PlayerModelRegistry.Models;
-        characterIds = characterMeta.Select(metadata => metadata.CharacterId).ToList();
+        characters = characterMeta.ToList();
         List<string> characterNames = characterMeta.Select(metadata => metadata.DisplayName).ToList();
 
         // Create selector
@@ -276,7 +276,7 @@ public class CharacterSelectorMenu : MonoBehaviour
         characterSelector.SelectionChanged += CharacterSelector_SelectionChanged;
 
         // If the index from settings is 0 no model will be shown and selectedIndex will not update
-        defaultModelIndex = characterIds.FindIndex(id => id == Multiplayer.PlayerModelRegistry.DefaultModel.CharacterId);
+        defaultModelIndex = characters.FindIndex(id => id.CharacterId == Multiplayer.PlayerModelRegistry.DefaultModel.CharacterId && id.SHA256Hash == Multiplayer.PlayerModelRegistry.DefaultModel.SHA256Hash);
         ShowModel(defaultModelIndex);
 
         selectorGO.SetActive(true);
@@ -289,10 +289,10 @@ public class CharacterSelectorMenu : MonoBehaviour
         if (previewModel != null)
             Destroy(previewModel);
 
-        if (index < 0 || index >= characterIds.Count)
+        if (index < 0 || index >= characters.Count)
             model = Multiplayer.PlayerModelRegistry.DefaultModel;
         else
-            model = Multiplayer.PlayerModelRegistry.GetModelById(characterIds[index]);
+            Multiplayer.PlayerModelRegistry.TryGetModelById(out model, characters[index].CharacterId, characters[index].SHA256Hash);
 
         previewModel = Instantiate(model.Prefab, previewRoot.transform);
         previewModel.transform.localPosition = Vector3.zero;
@@ -323,7 +323,7 @@ public class CharacterSelectorMenu : MonoBehaviour
 
     private void CharacterSelector_SelectionChanged(IClickable clickable, int selectedIndex)
     {
-        if (selectedIndex < 0 || selectedIndex >= characterIds.Count)
+        if (selectedIndex < 0 || selectedIndex >= characters.Count)
         {
             selectedIndex = 0;
             characterSelector.SelectedIndex = 0;
@@ -339,8 +339,8 @@ public class CharacterSelectorMenu : MonoBehaviour
 
     private void SettingsChanged(Settings settings)
     {
-        int newIndex = characterIds.FindIndex(id => id == settings.CharacterId);
-        if (newIndex < 0 || newIndex >= characterIds.Count)
+        int newIndex = characters.FindIndex(id => id.CharacterId == settings.CharacterId && id.SHA256Hash == settings.CharacterSHA256);
+        if (newIndex < 0 || newIndex >= characters.Count)
             newIndex = 0;
 
         // Only update the selector if the setting has changed
@@ -363,10 +363,11 @@ public class CharacterSelectorMenu : MonoBehaviour
 
     private void ApplyChanges(IClickable clickable)
     {
-        if (characterSelector.SelectedIndex < 0 || characterSelector.SelectedIndex >= characterIds.Count)
+        if (characterSelector.SelectedIndex < 0 || characterSelector.SelectedIndex >= characters.Count)
             return;
 
-        Multiplayer.Settings.CharacterId = characterIds[characterSelector.SelectedIndex];
+        Multiplayer.Settings.CharacterId = characters[characterSelector.SelectedIndex].CharacterId;
+        Multiplayer.Settings.CharacterSHA256 = characters[characterSelector.SelectedIndex].SHA256Hash;
 
         indexFromSettings = characterSelector.SelectedIndex;
         Multiplayer.Settings.Save(Multiplayer.ModEntry);
