@@ -12,8 +12,8 @@ public static class CharacterBundleBuilder
     public const string BUNDLE_EXTENSION = ".char";
     public const string DEFAULT_TARGET_DIRECTORY = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Derail Valley\\Mods\\Multiplayer\\Characters";
 
-    private const string TEMPLATE_PREFAB_PATH = "Assets/MultiplayerCharacterSDK/Prefabs/TemplateCharacter.prefab";
-    private const string DEFAULT_CONTROLLER_PATH = "Assets/MultiplayerCharacterSDK/Animators/DefaultController.controller";
+    public const string TEMPLATE_PREFAB_PATH = "Assets/MultiplayerCharacterSDK/Prefabs/TemplateCharacter.prefab";
+    public const string DEFAULT_CONTROLLER_PATH = "Assets/MultiplayerCharacterSDK/Animators/DefaultController.controller";
 
     private static string lastTargetDirectory;
 
@@ -185,12 +185,13 @@ public static class CharacterBundleBuilder
                 AnimatorControllerParameterType.Float
             };
 
-            for (int i = 0; i < requiredParameters.Length; i++)
+            if (animator.runtimeAnimatorController is UnityEditor.Animations.AnimatorController editorController)
             {
-                string param = requiredParameters[i];
-                AnimatorControllerParameterType paramType = requiredParamTypes[i];
-                if (animator.runtimeAnimatorController is UnityEditor.Animations.AnimatorController editorController)
+                for (int i = 0; i < requiredParameters.Length; i++)
                 {
+                    string param = requiredParameters[i];
+                    AnimatorControllerParameterType paramType = requiredParamTypes[i];
+
                     if (!editorController.parameters.Any(p => p.name == param && p.type == paramType))
                     {
                         Debug.LogWarning($"Character export skipped: '{prefab.name}' Animator is missing required parameter '{param}' of type '{paramType}'.");
