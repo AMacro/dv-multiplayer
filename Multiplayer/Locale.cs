@@ -269,7 +269,8 @@ public static class Locale
     #region Loading Info
     public static string LOADING_INFO__WAIT_FOR_SERVER => Get(LOADING_INFO__WAIT_FOR_SERVER_KEY);
     private const string LOADING_INFO__WAIT_FOR_SERVER_KEY = $"{PREFIX_LOADING_INFO}/wait_for_server";
-
+    public static string LOADING_INFO__WAITING_FOR_MODELS => Get(LOADING_INFO__WAITING_FOR_MODELS_KEY);
+    private const string LOADING_INFO__WAITING_FOR_MODELS_KEY = $"{PREFIX_LOADING_INFO}/waiting_for_models";
     public static string LOADING_INFO__SYNC_WORLD_STATE => Get(LOADING_INFO__SYNC_WORLD_STATE_KEY);
     private const string LOADING_INFO__SYNC_WORLD_STATE_KEY = $"{PREFIX_LOADING_INFO}/sync_world_state";
     #endregion

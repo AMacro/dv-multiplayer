@@ -41,6 +41,7 @@ public class ServerPlayer : IDisposable
     public string OriginalUsername { get; set; }
     public Guid Guid { get; set; }
     public string CharacterId { get; set; }
+    public string CharacterSHA256 { get; set; }
     public bool IsVR { get; }
     public uint LastHighPingTickLogged { get; set; }
 
@@ -102,7 +103,7 @@ public class ServerPlayer : IDisposable
     private Vector3 _lastWorldPos = Vector3.zero;
     private Vector3 _lastAbsoluteWorldPosition = Vector3.zero;
 
-    public ServerPlayer(ITransportPeer peer, string username, string originalUsername, Guid guid, string characterId, bool isVr)
+    public ServerPlayer(ITransportPeer peer, string username, string originalUsername, Guid guid, string characterId, string characterSHA256, bool isVr)
     {
         PlayerId = idPool.NextId;
 
@@ -113,6 +114,7 @@ public class ServerPlayer : IDisposable
         OriginalUsername = originalUsername;
         Guid = guid;
         CharacterId = characterId;
+        CharacterSHA256 = characterSHA256;
 
         IsVR = isVr;
     }

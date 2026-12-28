@@ -3,6 +3,7 @@ using DV.Common;
 using DV.Customization.Paint;
 using DV.Damage;
 using DV.InventorySystem;
+using DV.Localization;
 using DV.LocoRestoration;
 using DV.Logic.Job;
 using DV.MultipleUnit;
@@ -70,6 +71,7 @@ public class NetworkClient : NetworkManager
     public byte PlayerId { get; private set; }
     public string Username { get; private set; }
     private string characterModelId;
+    private string characterSHA256;
     public string CrewName { get; private set; }
     public string DisplayName => string.IsNullOrEmpty(CrewName) ? Username : $"[{CrewName}] {Username}";
 
@@ -136,6 +138,7 @@ public class NetworkClient : NetworkManager
             BuildVersion = MainMenuControllerPatch.MenuProvider.BuildVersionString,
             Mods = ModCompatibilityManager.Instance.GetLocalMods(),
             CharacterId = Multiplayer.Settings.CharacterId,
+            CharacterSHA256 = Multiplayer.Settings.CharacterSHA256,
             IsVR = VRManager.IsVREnabled()
         };
 
@@ -188,6 +191,7 @@ public class NetworkClient : NetworkManager
         netPacketProcessor.SubscribeReusable<ClientboundLoadStateInfoPacket>(OnClientboundLoadStateInfoPacket);
         netPacketProcessor.SubscribeReusable<ClientboundRemoveLoadingScreenPacket>(OnClientboundRemoveLoadingScreen);
 
+        netPacketProcessor.SubscribeReusable<ClientboundCustomModelList>(OnClientboundCustomModelList);
         netPacketProcessor.SubscribeReusable<ClientboundGameParamsPacket>(OnClientboundGameParamsPacket);
         netPacketProcessor.SubscribeReusable<ClientboundSaveGameDataPacket>(OnClientboundSaveGameDataPacket);
         netPacketProcessor.SubscribeReusable<ClientboundRailwayStatePacket>(OnClientboundRailwayStatePacket);
@@ -209,6 +213,10 @@ public class NetworkClient : NetworkManager
         netPacketProcessor.SubscribeReusable<ClientboundPlayerPositionPacket>(OnClientboundPlayerPositionPacket);
         netPacketProcessor.SubscribeReusable<ClientboundPlayerPreferencesUpdatePacket>(OnClientboundPlayerPreferencesUpdatePacket);
         netPacketProcessor.SubscribeReusable<CommonModelChangePacket>(OnCommonModelChangePacket);
+        netPacketProcessor.SubscribeReusable<CommonModelRequestPacket>(OnCommonModelRequestPacket);
+        netPacketProcessor.SubscribeReusable<CommonModelMetadataPacket>(OnCommonModelMetadataPacket);
+        netPacketProcessor.SubscribeReusable<CommonModelBeginTransferPacket>(OnCommonModelBeginTransferPacket);
+        netPacketProcessor.SubscribeReusable<CommonModelChunkPacket>(OnCommonModelChunkPacket);
 
 
         // Train Sync
@@ -342,8 +350,8 @@ public class NetworkClient : NetworkManager
          * Request world state data (tracks and turntables)
          */
 
-        Log("Syncing world state");
-        SendLoadStateUpdate(PlayerLoadingState.ReadyForWorldState);
+        Log("Syncing player models");
+        SendLoadStateUpdate(PlayerLoadingState.ReadyForPlayerModels);
         displayLoadingInfo.OnLoadingStatusChanged(Locale.LOADING_INFO__SYNC_WORLD_STATE, false, ((float)LoadingState / (float)PlayerLoadingState.Complete) * 100);
 
         while (!railwayStateLoaded)
@@ -577,7 +585,8 @@ public class NetworkClient : NetworkManager
     private void OnClientboundPlayerJoinedPacket(ClientboundPlayerJoinedPacket packet)
     {
         Log($"Received player joined packet for player id: {packet.PlayerId}, username: {packet.Username}");
-        ClientPlayerManager.AddPlayer(packet.PlayerId, packet.Username, packet.CrewName, packet.CharacterId, packet.IsVR);
+        Multiplayer.LogDebug(() => $"Player joined: {packet.PlayerId}, username: {packet.Username}, crew name: {packet.CrewName}, character id: {packet.CharacterId}, character SHA256: {packet.CharacterSHA256}, is VR: {packet.IsVR}");
+        ClientPlayerManager.AddPlayer(packet.PlayerId, packet.Username, packet.CrewName, packet.CharacterId, packet.CharacterSHA256, packet.IsVR);
 
         ClientPlayerManager.UpdatePosition(packet.PlayerId, packet.TrackingData, packet.Posture, packet.IsOnCar, packet.CarID);
     }
@@ -602,6 +611,79 @@ public class NetworkClient : NetworkManager
             Log($"Server Shutting Down");
             disconnectMessage = "Server Shutting Down";
         }
+    }
+
+    private void OnCommonModelRequestPacket(CommonModelRequestPacket packet)
+    {
+        if (packet.CharacterId != Multiplayer.Settings.CharacterId)
+        {
+            LogWarning($"Received character request for character id '{packet.CharacterId}' but local character id is '{Multiplayer.Settings.CharacterId}'");
+            return;
+        }
+        if (!Multiplayer.PlayerModelRegistry.TryGetModelById(out _, packet.CharacterId, packet.SHA256Hash))
+        {
+            LogWarning($"Received character request for character id '{packet.CharacterId}' but local character model is not found");
+            return;
+        }
+        Multiplayer.PlayerModelRegistry.RequestModelTransfer
+        (
+            serverPeer,
+            packet.CharacterId,
+            packet.SHA256Hash,
+            (_, characterId, sha256Hash, length) =>
+            {
+                SendPacketToServer
+                (
+                    new CommonModelMetadataPacket
+                    {
+                        CharacterId = characterId,
+                        SHA256Hash = sha256Hash,
+                        BundleSize = length
+                    },
+                    DeliveryMethod.ReliableOrdered
+                );
+            }
+        );
+    }
+
+    private void OnCommonModelMetadataPacket(CommonModelMetadataPacket packet)
+    {
+        var result = Multiplayer.PlayerModelRegistry.RequestModel
+        (
+            serverPeer,
+            packet.CharacterId,
+            packet.SHA256Hash,
+            packet.BundleSize
+        );
+
+        if (result)
+        {
+            SendPacketToServer
+            (
+                new CommonModelBeginTransferPacket
+                {
+                    CharacterId = packet.CharacterId,
+                    SHA256Hash = packet.SHA256Hash,
+                },
+                DeliveryMethod.ReliableOrdered
+            );
+        }
+    }
+
+    private void OnCommonModelBeginTransferPacket(CommonModelBeginTransferPacket packet)
+    {
+        Multiplayer.PlayerModelRegistry.SendPlayerModel
+        (
+            serverPeer,
+            (_, chunkPacket) => SendPacketToServer(chunkPacket, DeliveryMethod.ReliableOrdered, NetworkChannel.FileTransfer),
+            packet.CharacterId,
+            packet.SHA256Hash
+        );
+    }
+
+    private void OnCommonModelChunkPacket(CommonModelChunkPacket packet)
+    {
+        Multiplayer.PlayerModelRegistry.ProcessChunk(packet.SHA256Hash, packet.ChunkIndex, packet.ChunkData, serverPeer);
     }
 
     private void OnClientboundPlayerPositionPacket(ClientboundPlayerPositionPacket packet)
@@ -650,6 +732,40 @@ public class NetworkClient : NetworkManager
         }
 
         displayLoadingInfo.OnLoadingStatusChanged(Locale.LOADING_INFO__WAIT_FOR_SERVER, false, 100);
+    }
+
+    private void OnClientboundCustomModelList(ClientboundCustomModelList packet)
+    {
+        Log($"Received {packet.Ids.Length} custom models");
+
+        if (packet.SHA256s.Length != packet.Ids.Length)
+        {
+            LogWarning($"Received {nameof(ClientboundCustomModelList)} with mismatched Ids and SHA256s lengths: {packet.Ids.Length} vs {packet.SHA256s.Length}");
+            return;
+        }
+
+        DisplayLoadingInfo displayLoadingInfo = Object.FindObjectOfType<DisplayLoadingInfo>();
+        displayLoadingInfo?.OnLoadingStatusChanged(Locale.LOADING_INFO__WAITING_FOR_MODELS, false, 0);
+
+        Multiplayer.PlayerModelRegistry.PreloadModels(packet.Ids, packet.SHA256s, packet.TotalSize);
+
+        CoroutineManager.Instance.StartCoroutine(WaitForModelTransfer());
+    }
+
+    private IEnumerator WaitForModelTransfer()
+    {
+        yield return new WaitForSecondsRealtime(2f);
+        DisplayLoadingInfo displayLoadingInfo = Object.FindObjectOfType<DisplayLoadingInfo>();
+        while (Multiplayer.PlayerModelRegistry.PendingReceiveCount > 0)
+        {
+            displayLoadingInfo.percentageLoadedTMP.text = LocalizationAPI.L("loading/please_wait", Multiplayer.PlayerModelRegistry.PreloadProgress.ToString("N0"));
+            yield return new WaitForSecondsRealtime(1f);
+        }
+
+        yield return new WaitForSecondsRealtime(1f);
+
+        Log("Syncing world state");
+        SendLoadStateUpdate(PlayerLoadingState.ReadyForWorldState);
     }
 
     private void OnClientboundGameParamsPacket(ClientboundGameParamsPacket packet)
@@ -1688,6 +1804,16 @@ public class NetworkClient : NetworkManager
         {
             CharacterId = characterId,
             SHA256Hash = sha256Hash
+        };
+        SendPacketToServer(packet, DeliveryMethod.ReliableOrdered);
+    }
+
+    public void SendCharacterRequest(string characterId, string SHA256Hash)
+    {
+        var packet = new CommonModelRequestPacket
+        {
+            CharacterId = characterId,
+            SHA256Hash = SHA256Hash
         };
         SendPacketToServer(packet, DeliveryMethod.ReliableOrdered);
     }

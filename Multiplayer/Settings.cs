@@ -29,6 +29,7 @@ public class Settings : UnityModManager.ModSettings, IDrawable
     public string Username = "Player";
     public string Guid = System.Guid.NewGuid().ToString();
     public string CharacterId = "MP_UC";
+    public string CharacterSHA256 = "";
 
     [Space(10)]
     [Header("Gameplay")]

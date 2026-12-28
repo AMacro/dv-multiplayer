@@ -1,5 +1,7 @@
 using DV;
+using Multiplayer.Components.Networking;
 using Multiplayer.Components.Networking.Player;
+using Multiplayer.Models;
 using Multiplayer.Networking.Data.Player;
 using System;
 using System.Collections;
@@ -17,6 +19,7 @@ public class ClientPlayerManager : IDisposable
     private const float ACTIVATE_SQR_DISTANCE = 145f * 145f;
 
     private readonly Dictionary<byte, NetworkedPlayer> playerMap = new();
+    private readonly Dictionary<string, List<NetworkedPlayer>> pendingModels = new(StringComparer.OrdinalIgnoreCase);
 
     public Action<NetworkedPlayer> OnPlayerConnected;
     public Action<NetworkedPlayer> OnPlayerDisconnected;
@@ -30,6 +33,7 @@ public class ClientPlayerManager : IDisposable
     public ClientPlayerManager()
     {
         StartCulling();
+        Multiplayer.PlayerModelRegistry.OnModelTransferred += OnModelTransferred;
     }
 
     public void StartCulling()
@@ -57,7 +61,7 @@ public class ClientPlayerManager : IDisposable
         return playerMap.TryGetValue(playerid, out player);
     }
 
-    public void AddPlayer(byte playerId, string username, string crewName, string characterId, bool isVr)
+    public void AddPlayer(byte playerId, string username, string crewName, string characterId, string sha256Hash, bool isVr)
     {
         if (playerMap.ContainsKey(playerId))
         {
@@ -80,8 +84,17 @@ public class ClientPlayerManager : IDisposable
         networkedPlayer.IsVR = isVr;
 
         // Get player model from registry and apply it to the player
-        var model = Multiplayer.PlayerModelRegistry.GetModelById(characterId);
+        if (!Multiplayer.PlayerModelRegistry.TryGetModelById(out var model, characterId, sha256Hash))
+        {
+            Multiplayer.LogDebug(() => $"AddPlayer() Model with characterId {characterId} and SHA256 hash {sha256Hash} not found in registry. Requesting from server.");
+            if (pendingModels.TryGetValue(sha256Hash, out var pendingPlayers))
+                pendingPlayers.Add(networkedPlayer);
+            else
+                pendingModels[sha256Hash] = new List<NetworkedPlayer> { networkedPlayer };
+            NetworkLifecycle.Instance.Client.SendCharacterRequest(characterId, sha256Hash);
+        }
 
+        // If the model is not present the default model will be used and will be replaced once the model is received from the server
         networkedPlayer.ChangeModel(model.Prefab);
 
         playerMap.Add(playerId, networkedPlayer);
@@ -123,8 +136,9 @@ public class ClientPlayerManager : IDisposable
         if (preferences.TryGetValue(PlayerPreference.CrewName, out string crewName))
             player.CrewName = crewName;
 
-        if (preferences.TryGetValue(PlayerPreference.CharacterModel, out string characterId))
         OnPlayerPrefsUpdated?.Invoke(player);
+    }
+
     public void ChangeModel(byte playerId, string characterId, string sha256Hash)
     {
         if (!TryGetPlayer(playerId, out NetworkedPlayer player))
@@ -132,6 +146,11 @@ public class ClientPlayerManager : IDisposable
         if (!Multiplayer.PlayerModelRegistry.TryGetModelById(out var model, characterId, sha256Hash))
         {
             Multiplayer.Log($"Model with characterId {characterId} and SHA256 hash {sha256Hash} not found in registry. Requesting from server.");
+            if (pendingModels.TryGetValue(sha256Hash, out var pendingPlayers))
+                pendingPlayers.Add(player);
+            else
+                pendingModels[sha256Hash] = new List<NetworkedPlayer> { player };
+            NetworkLifecycle.Instance.Client.SendCharacterRequest(characterId, sha256Hash);
         }
         else
         {
@@ -139,6 +158,19 @@ public class ClientPlayerManager : IDisposable
         }
     }
 
+    private void OnModelTransferred(PlayerModelInfo model)
+    {
+        Multiplayer.LogDebug(() => $"Model with SHA256 hash {model.SHA256Hash} has been loaded");
+        if (!pendingModels.TryGetValue(model.SHA256Hash, out var players))
+        {
+            Multiplayer.LogWarning($"Received model loaded callback for SHA256 hash {model.SHA256Hash}, but no pending transfer data was found");
+            return;
+        }
+
+        pendingModels.Remove(model.SHA256Hash);
+
+        foreach (var player in players)
+            player.ChangeModel(model.Prefab);
     }
 
     private IEnumerator CullingCoro()
