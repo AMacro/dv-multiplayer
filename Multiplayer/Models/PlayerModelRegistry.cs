@@ -15,7 +15,7 @@ namespace Multiplayer.Models;
 
 public class PlayerModelRegistry
 {
-    private const string USER_MODEL_DIRECTORY = "Characters";
+    public const string USER_MODEL_DIRECTORY = "Characters";
     private const string USER_MODEL_EXTENSION = ".char";
     private const string USER_MODEL_CACHE_DIRECTORY = "Cache";
     public const ushort MAX_BUNDLE_SIZE_MB = 50;

@@ -100,6 +100,9 @@ public static class Locale
     public const string SETTINGS_CHAR_HOVER_SETTINGS_KEY = $"{PREFIX_SETTINGS}/char_hover";
     public const string SETTINGS_CHAR_HOVER_TOOLTIP_KEY = $"{SETTINGS_CHAR_HOVER_SETTINGS_KEY}__tooltip";
 
+    public const string SETTINGS_CHAR_OPEN_FOLDER_KEY = $"{PREFIX_SETTINGS}/char_open_folder";
+    public const string SETTINGS_CHAR_OPEN_FOLDER_TOOLTIP_KEY = $"{SETTINGS_CHAR_OPEN_FOLDER_KEY}__tooltip";
+
     #endregion
 
     #region Server Browser

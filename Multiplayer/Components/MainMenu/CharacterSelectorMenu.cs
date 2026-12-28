@@ -5,6 +5,7 @@ using Multiplayer.Models;
 using Multiplayer.Utils;
 using MultiplayerCharacter.Physics;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
@@ -25,6 +26,7 @@ public class CharacterSelectorMenu : MonoBehaviour
     public int CharacterSelectorMenuIndex;
     public UIMenuController MenuController;
     public GameObject BottomButtons;
+    public ButtonDV OpenFolderButton;
     public ButtonDV ApplyButton;
     public ButtonDV DiscardButton;
 
@@ -80,6 +82,10 @@ public class CharacterSelectorMenu : MonoBehaviour
         SetupPreviewSpawnArea();
         SetupPreviewCamera();
         BuildLayout();
+
+        var rectTransform = BottomButtons.GetComponent<RectTransform>();
+        OpenFolderButton = UIHelpers.CreateIconButton(rectTransform, "OpenCharacterFolder",hover_enable_key: Locale.SETTINGS_CHAR_OPEN_FOLDER_TOOLTIP_KEY);
+        OpenFolderButton.transform.SetAsFirstSibling();
     }
 
     protected void OnEnable()
@@ -91,6 +97,9 @@ public class CharacterSelectorMenu : MonoBehaviour
             DiscardButton.Clicked += DiscardChanges;
 
             DiscardButton.ToggleInteractable(true);
+
+            OpenFolderButton.gameObject.SetActive(true);
+            OpenFolderButton.Clicked += OpenCharacterFolder;
         }
 
         Settings.OnSettingsUpdated += SettingsChanged;
@@ -128,6 +137,9 @@ public class CharacterSelectorMenu : MonoBehaviour
 
             ApplyButton.ToggleInteractable(false);
             DiscardButton.ToggleInteractable(false);
+
+            OpenFolderButton.gameObject.SetActive(false);
+            OpenFolderButton.Clicked -= OpenCharacterFolder;
         }
 
         if (previewCamera != null)
@@ -359,6 +371,11 @@ public class CharacterSelectorMenu : MonoBehaviour
         returningToSettingsMenu = true;
 
         MenuController.SwitchMenu(CharacterSelectorMenuIndex);
+    }
+
+    private void OpenCharacterFolder(IClickable clickable)
+    {
+        DV.UI.Util.OpenFolder(Path.Combine(Multiplayer.ModEntry.Path, PlayerModelRegistry.USER_MODEL_DIRECTORY));
     }
 
     private void ApplyChanges(IClickable clickable)
