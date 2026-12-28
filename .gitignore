@@ -307,6 +307,7 @@ MultiplayerAssets/ProjectSettings/*
 
 !MultiplayerCharacterSDK/
 MultiplayerCharacterSDK/*
+**/MultiplayerCharacterSDK/**/*.dll
 !MultiplayerCharacterSDK/Assets/
 MultiplayerCharacterSDK/Assets/Scenes
 MultiplayerCharacterSDK/Assets/Scenes.meta
