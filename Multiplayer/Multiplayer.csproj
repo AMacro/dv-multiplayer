@@ -73,8 +73,8 @@
         <PackageReference Include="Humanizer.Core" Version="2.14.1" />
         <ProjectReference Include="..\MultiplayerAPI\MultiplayerAPI.csproj" />
         <Reference Include="I2.Localization" />
-        <Reference Include="MultiplayerEditor">
-            <HintPath>../build/MultiplayerEditor.dll</HintPath>
+        <Reference Include="MultiplayerAssets">
+            <HintPath>../build/MultiplayerAssets.dll</HintPath>
         </Reference>
         <Reference Include="Microsoft.CSharp" />
         <Reference Include="net.smkd.vector3d" />
@@ -82,8 +82,8 @@
         <Reference Include="RootMotion" />
         <Reference Include="Stateless" />
         <Reference Include="UniTask" />
-        <Reference Include="UnityChan">
-            <HintPath>../build/UnityChan.dll</HintPath>
+        <Reference Include="MultiplayerCharacter">
+            <HintPath>../build/MultiplayerCharacter.dll</HintPath>
         </Reference>
         <Reference Include="WorldStreamer" />
     </ItemGroup>

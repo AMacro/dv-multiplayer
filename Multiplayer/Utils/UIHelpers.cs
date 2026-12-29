@@ -5,6 +5,7 @@ using Multiplayer.Components.MainMenu;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Multiplayer.Utils;
 
@@ -15,6 +16,7 @@ public static class UIHelpers
     private static GameObject togglePrefab;
     private static GameObject sliderPrefab;
     private static GameObject buttonPrefab;
+    private static GameObject iconButtonPrefab;
     private static GameObject inputPrefab;
     private static GameObject dividerPrefab;
     private static GameObject scrollViewPrefab;
@@ -28,6 +30,7 @@ public static class UIHelpers
             return;
 
         var settingsController = GameObject.FindObjectOfType<SettingsController>()?.transform;
+        var saveLoadController = GameObject.FindObjectOfType<SaveLoadController>()?.transform;
 
         if (settingsController == null)
         {
@@ -45,8 +48,13 @@ public static class UIHelpers
         var buttonGO = settingsController.parent.FindChildByName("Open Bindings");
         buttonPrefab = UIHelpers.MakePrefab<ButtonDV>(buttonGO);
 
-        hoverImage = buttonPrefab.FindChildByName("[image hover]"); 
+        hoverImage = buttonPrefab.FindChildByName("[image hover]");
 
+
+        Multiplayer.LogDebug(() => $"UIHelpers: Making icon button prefab");
+        var buttonIconGO = settingsController.parent.FindChildByName("ButtonIcon OpenFolder");
+        iconButtonPrefab = UIHelpers.MakePrefab<ButtonDV>(buttonIconGO);
+        Multiplayer.LogDebug(() => $"UIHelpers: icon button prefab: {iconButtonPrefab?.name}");
 
         Multiplayer.LogDebug(() => $"UIHelpers: scrollView");
 
@@ -275,6 +283,36 @@ public static class UIHelpers
 
         button.GetComponentInChildren<Localize>().key = label_key;
         go.gameObject.ResetTooltip();
+
+        go.SetActive(true);
+
+        return button;
+    }
+
+    public static ButtonDV CreateIconButton(RectTransform parent, string name, Image icon = null, string hover_enable_key = null)
+    {
+        var go = GameObject.Instantiate(iconButtonPrefab, parent);
+        go.name = name;
+
+        var button = go.GetComponent<ButtonDV>();
+        var inteff = go.GetComponent<InteractableEffect>();
+        var intOverride = go.GetComponent<InteractableOverrider>();
+        GameObject.DestroyImmediate(inteff);
+        GameObject.DestroyImmediate(intOverride);
+        GameObject.DestroyImmediate(button);
+        button = go.AddComponent<ButtonDV>();
+        intOverride = go.AddComponent<InteractableOverrider>();
+
+        intOverride.outOfGameAction = InteractableOverrider.OutOfGameAction.File;
+
+        if (icon != null)
+        {
+            var iconImage = go.FindChildByName("[icon]")?.GetComponent<Image>();
+            iconImage?.sprite = icon.sprite;
+        }
+
+        var tooltip = button.GetComponentInChildren<UIElementTooltip>();
+        tooltip?.enabledKey = hover_enable_key;
 
         go.SetActive(true);
 

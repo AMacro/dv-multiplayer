@@ -25,7 +25,7 @@ public class LiteNetLibTransport : ITransport, INetEventListener
     private readonly NetManager netManager;
 
     #region ITransport
-    public LiteNetLibTransport()
+    public LiteNetLibTransport(ChannelConfig[] channels)
     {
         Multiplayer.LogDebug(() => $"LiteNetLibTransport.LiteNetLibTransport()");
         netManager = new NetManager(this)
@@ -33,6 +33,7 @@ public class LiteNetLibTransport : ITransport, INetEventListener
             DisconnectTimeout = 10000,
             UnconnectedMessagesEnabled = true,
             BroadcastReceiveEnabled = true,
+            ChannelsCount = (byte)channels.Length
         };
     }
 
@@ -76,10 +77,10 @@ public class LiteNetLibTransport : ITransport, INetEventListener
         return peer;
     }
 
-    public void Send(ITransportPeer peer, NetDataWriter writer, DeliveryMethod deliveryMethod)
+    public void Send(ITransportPeer peer, NetDataWriter writer, DeliveryMethod deliveryMethod, byte channel = 0)
     {
         var litePeer = (LiteNetLibPeer)peer;
-        litePeer.Send(writer, deliveryMethod);
+        litePeer.Send(writer, deliveryMethod, channel);
     }
     #endregion
 
@@ -209,9 +210,9 @@ public class LiteNetLibPeer : ITransportPeer
         this.peer = peer;
     }
 
-    public void Send(NetDataWriter writer, DeliveryMethod deliveryMethod)
+    public void Send(NetDataWriter writer, DeliveryMethod deliveryMethod, byte channel = 0)
     {
-        peer.Send(writer, deliveryMethod);
+        peer.Send(writer, channel, deliveryMethod);
     }
 
     public void Disconnect(NetDataWriter data = null)
@@ -227,5 +228,26 @@ public class LiteNetLibPeer : ITransportPeer
         LiteNetLib.ConnectionState.ShutdownRequested => TransportConnectionState.Disconnecting,
         _ => TransportConnectionState.Disconnected
     };
+
+    public long GetBufferUsed(NetworkChannel channel = 0, bool ordered = true)
+    {
+        var packetsPending = peer.GetPacketsCountInReliableQueue((byte)channel, ordered);
+        var bufferSize = peer.GetMaxSinglePacketSize(DeliveryMethod.ReliableOrdered);
+        return packetsPending * bufferSize;
+    }
+
+    public long GetBufferSize(NetworkChannel channel = 0, bool ordered = true)
+    {
+        var packetSize = peer.GetMaxSinglePacketSize(DeliveryMethod.ReliableOrdered);
+        //64 packet queue per channel hardcoded in LiteNetLib
+        return 64 * packetSize;
+    }
+
+    public bool CanFit(int length, NetworkChannel channel = NetworkChannel.GameState, bool ordered = true)
+    {
+        var bufferSize = GetBufferSize(channel, ordered);
+        var bufferUsed = GetBufferUsed(channel, ordered);
+        return (bufferUsed + length) <= bufferSize;
+    }
 
 }
