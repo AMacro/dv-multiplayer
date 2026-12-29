@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using DV.ThingTypes;
 using HarmonyLib;
@@ -44,8 +45,15 @@ public static class JobValidator_Patch
 
         if (NetworkLifecycle.Instance.IsHost())
         {
-            NetworkLifecycle.Instance.Server.Log($"Processing JobOverview {jobOverview?.job?.ID}");
+            if (validationOwner == null)
+            {
+                ProcessJobOverviewFor(__instance, jobOverview, Multiplayer.Settings.GetGuid());
+                return false;
+            }
+
+            NetworkLifecycle.Instance.Server.Log($"Processing JobOverview {jobOverview?.job?.ID} for {validationOwner}");
             networkedJob.JobValidator = __instance;
+            networkedJob.OwnedBy = validationOwner.Value;
             return true;
         }
 
@@ -53,6 +61,31 @@ public static class JobValidator_Patch
             SendValidationRequest(__instance, networkedJob, ValidationType.JobOverview);
 
         return false;
+    }
+
+    // Set while the host validates a job overview, so the concurrent jobs limit only counts that player's jobs
+    private static Guid? validationOwner;
+
+    public static void ProcessJobOverviewFor(JobValidator validator, JobOverview jobOverview, Guid owner)
+    {
+        validationOwner = owner;
+        try
+        {
+            validator.ProcessJobOverview(jobOverview);
+        }
+        finally
+        {
+            validationOwner = null;
+        }
+    }
+
+    [HarmonyPatch(typeof(LicenseManager), nameof(LicenseManager.GetNumberOfAllowedConcurrentJobs))]
+    [HarmonyPostfix]
+    private static void GetNumberOfAllowedConcurrentJobs(ref int __result)
+    {
+        // Vanilla compares the limit with everyone's jobs; lift it when this player is under their own limit
+        if (validationOwner != null && NetworkedJob.CountActiveJobsOwnedBy(validationOwner.Value) < __result)
+            __result = int.MaxValue;
     }
 
 

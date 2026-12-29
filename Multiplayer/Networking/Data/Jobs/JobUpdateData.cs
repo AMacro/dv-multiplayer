@@ -1,5 +1,6 @@
 using DV.ThingTypes;
 using LiteNetLib.Utils;
+using Multiplayer.Components.Networking.Jobs;
 using Multiplayer.Networking.Data.Items;
 
 namespace Multiplayer.Networking.Data.Jobs;
@@ -12,6 +13,7 @@ public struct JobUpdateStruct : INetSerializable
     public float StartTime;
     public float FinishTime;
     public ushort ItemNetID;
+    public NetworkedJob.DirtyCause Cause;
     public uint ValidationStationId;
     public ItemPositionData ItemPositionData;
 
@@ -28,6 +30,7 @@ public struct JobUpdateStruct : INetSerializable
         writer.Put(StartTime);
         writer.Put(FinishTime);
         writer.Put(ItemNetID);
+        writer.Put((byte)Cause);
         writer.Put(ValidationStationId);
         ItemPositionData.Serialize(writer,ItemPositionData);
     }
@@ -44,6 +47,7 @@ public struct JobUpdateStruct : INetSerializable
         StartTime = reader.GetFloat();
         FinishTime = reader.GetFloat();
         ItemNetID = reader.GetUShort();
+        Cause = (NetworkedJob.DirtyCause)reader.GetByte();
         ValidationStationId = reader.GetUInt();
         ItemPositionData = ItemPositionData.Deserialize(reader);
     }

@@ -513,6 +513,10 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
             netJob.Job.State = job.JobState;
             HandleJobStateChange(netJob, job);
         }
+        else
+        {
+            PrintUnfinishedJobReport(netJob, job);
+        }
     }
 
     private void UpdateJobOverview(NetworkedJob netJob, JobUpdateStruct job)
@@ -538,26 +542,21 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         NetworkLifecycle.Instance.Client.LogDebug(() => $"HandleJobStateChange({jobIdStr}) Current state: {netJob?.Job?.State}, New state: {updateData.JobState}, ValidationStationNetId: {updateData.ValidationStationId}, ItemNetId: {updateData.ItemNetID}");
 
         bool shouldPrint = updateData.JobState == JobState.InProgress || updateData.JobState == JobState.Completed;
-        bool canPrint = true;
+        bool canPrint = shouldPrint && updateData.ItemNetID != 0;
 
         if (shouldPrint)
         {
             if (updateData.ValidationStationId != 0 && Get(updateData.ValidationStationId, out var netStation))
-            {
                 validator = netStation.JobValidator;
-            }
-            else
-            {
-                NetworkLifecycle.Instance.Client.LogError($"HandleJobStateChange({jobIdStr}) Validator not found or data missing! Validator ID: {updateData.ValidationStationId}");
-                canPrint = false;
-            }
+
+            if (validator == null)
+                NetworkLifecycle.Instance.Client.LogWarning($"HandleJobStateChange({jobIdStr}) Validator not found locally, Validator ID: {updateData.ValidationStationId}. Placing the paper where the host printed it");
 
             if (updateData.ItemNetID == 0)
-            {
                 NetworkLifecycle.Instance.Client.LogError($"HandleJobStateChange({jobIdStr}) Missing item data!");
-                canPrint = false;
-            }
         }
+
+        GetPrintPlacement(validator, updateData.ItemPositionData, out Vector3 printPosition, out Quaternion printRotation);
 
 
         bool printed = false;
@@ -572,7 +571,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
 
                 if (canPrint)
                 {
-                    JobBooklet jobBooklet = BookletCreator.CreateJobBooklet(netJob.Job, validator.bookletPrinter.spawnAnchor.position, validator.bookletPrinter.spawnAnchor.rotation, WorldMover.OriginShiftParent, true);
+                    JobBooklet jobBooklet = BookletCreator.CreateJobBooklet(netJob.Job, printPosition, printRotation, WorldMover.OriginShiftParent, true);
                     netItem = jobBooklet.GetOrAddComponent<NetworkedItem>();
                     netItem.Initialize(jobBooklet, updateData.ItemNetID, false);
                     netJob.JobBooklet = netItem;
@@ -591,7 +590,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                 if (canPrint)
                 {
                     DisplayableDebt displayableDebt = JobDebtController.Instance.LastStagedJobDebt;
-                    JobReport jobReport = BookletCreator.CreateJobReport(netJob.Job, displayableDebt, validator.bookletPrinter.spawnAnchor.position, validator.bookletPrinter.spawnAnchor.rotation, WorldMover.OriginShiftParent);
+                    JobReport jobReport = BookletCreator.CreateJobReport(netJob.Job, displayableDebt, printPosition, printRotation, WorldMover.OriginShiftParent);
                     netItem = jobReport.GetOrAddComponent<NetworkedItem>();
                     netItem.Initialize(jobReport, updateData.ItemNetID, false);
                     netJob.AddReport(netItem);
@@ -625,12 +624,54 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         }
 
         if (printed)
+            OnPrinted(netJob, validator);
+    }
+
+    private static void GetPrintPlacement(JobValidator validator, ItemPositionData hostPlacement, out Vector3 position, out Quaternion rotation)
+    {
+        if (validator != null)
         {
-            netJob.ValidatorResponseReceived = true;
-            netJob.ValidationAccepted = true;
-            validator.jobValidatedSound.Play(validator.bookletPrinter.spawnAnchor.position, 1f, 1f, 0f, 1f, 500f, default, null, validator.transform, false, 0f, null);
-            validator.bookletPrinter.Print(false);
+            position = validator.bookletPrinter.spawnAnchor.position;
+            rotation = validator.bookletPrinter.spawnAnchor.rotation;
+            return;
         }
+
+        position = hostPlacement.Position + WorldMover.currentMove;
+        rotation = hostPlacement.Rotation;
+    }
+
+    private static void OnPrinted(NetworkedJob netJob, JobValidator validator)
+    {
+        netJob.ValidatorResponseReceived = true;
+        netJob.ValidationAccepted = true;
+
+        if (validator == null)
+            return;
+
+        validator.jobValidatedSound.Play(validator.bookletPrinter.spawnAnchor.position, 1f, 1f, 0f, 1f, 500f, default, null, validator.transform, false, 0f, null);
+        validator.bookletPrinter.Print(false);
+    }
+
+    // The host prints a report without a state change when a handed-in job is not finished yet
+    private void PrintUnfinishedJobReport(NetworkedJob netJob, JobUpdateStruct updateData)
+    {
+        if (updateData.Cause != NetworkedJob.DirtyCause.JobReport || updateData.JobState != JobState.InProgress || updateData.ItemNetID == 0 || netJob.HasReport(updateData.ItemNetID))
+            return;
+
+        JobValidator validator = null;
+        if (updateData.ValidationStationId != 0 && Get(updateData.ValidationStationId, out var netStation))
+            validator = netStation.JobValidator;
+
+        GetPrintPlacement(validator, updateData.ItemPositionData, out Vector3 printPosition, out Quaternion printRotation);
+
+        DisplayableDebt displayableDebt = JobDebtController.Instance.GetExistingJobDebtForJob(netJob.Job);
+        JobReport jobReport = BookletCreator.CreateJobReport(netJob.Job, displayableDebt, printPosition, printRotation, WorldMover.OriginShiftParent);
+        NetworkedItem netItem = jobReport.GetOrAddComponent<NetworkedItem>();
+        netItem.Initialize(jobReport, updateData.ItemNetID, false);
+        netJob.AddReport(netItem);
+
+        NetworkLifecycle.Instance.Client.Log($"Printed unfinished job report for [{netJob.Job.ID}, {netJob.NetId}], ItemNetId: {updateData.ItemNetID}, validator found: {validator != null}");
+        OnPrinted(netJob, validator);
     }
 
     public void RemoveJob(NetworkedJob job)
