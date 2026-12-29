@@ -39,6 +39,11 @@ public class SteamWorksTransport : ITransport
     public SteamWorksTransport(ChannelConfig[] channels)
     {
         ExtractChannelConfig(channels);
+
+        // Set send-rate limits for better performance
+        SteamNetworkingUtils.SendRateMin = 10 * 1024 * 1024; // 10 MB/s minimum target rate
+        SteamNetworkingUtils.SendRateMax = 20 * 1024 * 1024; // 20 MB/s maximum rate
+        SteamNetworkingUtils.SendBufferSize = 2 * 1024 * 1024; // 2 MB send buffer, default is 512kB
     }
 
     public bool Start()
