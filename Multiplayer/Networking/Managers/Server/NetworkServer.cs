@@ -1229,7 +1229,7 @@ public class NetworkServer : NetworkManager
         if (!validation.IsValid)
         {
 
-            LogWarning($"Denied login due to mod mismatch! {validation.Missing.Count} missing, {validation.Extra} extra");
+            LogWarning($"Denied login due to mod mismatch! {validation.Missing.Count} missing, {validation.Extra.Count} extra");
             LogDebug(() =>
             {
                 StringBuilder sb = new("Mod mis-match:");

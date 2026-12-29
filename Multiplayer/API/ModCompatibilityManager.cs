@@ -109,8 +109,8 @@ public class ModCompatibilityManager : SingletonBehaviour<ModCompatibilityManage
 
         var clientModIds = clientMods.Select(c => c.Id);
 
-        List<ModInfo> missing = clientMods.Where(c => !localModIds.Contains(c.Id)).ToList();
-        List<ModInfo> extra = localMods.Where(l => !clientModIds.Contains(l.Id)).ToList();
+        List<ModInfo> extra = clientMods.Where(c => !localModIds.Contains(c.Id)).ToList();
+        List<ModInfo> missing = localMods.Where(l => !clientModIds.Contains(l.Id)).ToList();
 
         bool valid = (missing.Count == 0) && (extra.Count == 0);
 
