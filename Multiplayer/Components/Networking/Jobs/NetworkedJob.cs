@@ -3,6 +3,9 @@ using DV.Booklets.Rendered;
 using DV.CabControls;
 using DV.InventorySystem;
 using DV.Logic.Job;
+using DV.RenderTextureSystem;
+using DV.RenderTextureSystem.BookletRender;
+using DV.Utils;
 using Multiplayer.Components.Networking.World;
 using Multiplayer.ModCompatibility;
 using Multiplayer.Networking.Data.Jobs;
@@ -395,21 +398,91 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
         }
     }
 
-    public IEnumerator ReRenderBooklet()
+    private static readonly Dictionary<RenderedTexturesBooklet, BookletTextureRender> ActiveReRenders = new();
+
+    public void ReRenderBooklet()
     {
-        if (this.JobBooklet != null)
+        if (this.JobBooklet == null)
         {
-            var booklet = this.JobBooklet.GetTrackedItem<JobBooklet>();
-            var rtBase = booklet?.GetComponent<RenderedTexturesBase>();
-            if (rtBase != null)
-            {
-                rtBase.OnDestroy();
-                rtBase.generated = false;
-                rtBase.bookletTextureGenerator = null;
-            }
-            yield return null;
-            if (booklet?.gameObject != null) BookletCreator_Job.Render(booklet.gameObject, new(this.Job));
+            Multiplayer.LogError($"NetJob [{this.Job.ID}, {this.NetId}] asked to re-render booklet, but no booklet present!", true);
+            return;
         }
+
+        JobBooklet booklet = this.JobBooklet.GetTrackedItem<JobBooklet>();
+        var rtBooklet = booklet?.GetComponent<RenderedTexturesBooklet>();
+        if (rtBooklet == null)
+            return;
+
+        if (ActiveReRenders.TryGetValue(rtBooklet, out var prevRender) && prevRender != null)
+        {
+            prevRender.RequestRenderCancel();
+            ActiveReRenders.Remove(rtBooklet);
+        }
+
+        // Case 1: Initial generation hasn't completed yet -> safe to cancel and use normal Render()
+        if (!rtBooklet.pageBook.PagesGenerated)
+        {
+            if (rtBooklet.bookletTextureGenerator != null)
+            {
+                rtBooklet.bookletTextureGenerator.TexturesGenerated -= rtBooklet.OnBookletTexturesGenerated;
+                rtBooklet.bookletTextureGenerator.RequestRenderCancel();
+                rtBooklet.bookletTextureGenerator = null;
+            }
+            BookletCreator_Job.Render(booklet.gameObject, new Job_data(this.Job));
+            return;
+        }
+
+        // Case 2: Already generated -> render into a custom callback and swap textures in place
+        var renderer = UnityEngine.Object.Instantiate(
+            (GameObject)Resources.Load("JobBookletRender", typeof(GameObject)),
+            SingletonBehaviour<RenderTextureSystem>.Instance.transform.position,
+            Quaternion.identity
+        ).GetComponent<JobBookletRender>();
+
+        void OnTexturesReady(Texture[] newTextures, BookletTextureRender source)
+        {
+            source.TexturesGenerated -= OnTexturesReady;
+            ActiveReRenders.Remove(rtBooklet);
+
+            if (rtBooklet == null || rtBooklet.pageBook == null)
+            {
+                foreach (var tex in newTextures)
+                    UnityEngine.Object.Destroy(tex);
+                return;
+            }
+
+            PageBook pageBook = rtBooklet.pageBook;
+            if (newTextures.Length != pageBook.pages.Count)
+            {
+                Multiplayer.LogError($"Page count changed during re-render ({pageBook.pages.Count} -> {newTextures.Length}).");
+                foreach (var tex in newTextures)
+                    UnityEngine.Object.Destroy(tex);
+                return;
+            }
+
+            Texture[] oldTextures = rtBooklet.textures;
+
+            for (int i = 0; i < pageBook.pages.Count; i++)
+            {
+                pageBook.pages[i].renderer.material.mainTexture = newTextures[i];
+            }
+
+            pageBook.pageTextures = newTextures;
+            rtBooklet.textures = newTextures;
+            rtBooklet.generated = true;
+
+            if (oldTextures != null)
+            {
+                foreach (var tex in oldTextures)
+                    UnityEngine.Object.Destroy(tex);
+            }
+        }
+
+        ActiveReRenders[rtBooklet] = renderer;
+        renderer.TexturesGenerated += OnTexturesReady;
+
+        var templateData = BookletCreator_Job.GetBookletTemplateData(new Job_data(this.Job));
+        renderer.GenerateTextures(templateData.ToArray());
     }
 
     public void DestroyJobOverview()

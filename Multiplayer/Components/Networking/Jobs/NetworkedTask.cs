@@ -60,7 +60,6 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
     public static bool taskUpdateProcessing = false;
 
     public static readonly Dictionary<ushort, Queue<ClientboundTaskUpdatePacket>> UnknownJobNetIdToWaitingTaskUpdates = [];
-    private static HashSet<NetworkedJob> needReRender = [];
     protected override bool IsIdServerAuthoritative => true;
 
     public Task Task { get; private set; }
@@ -171,8 +170,6 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
             }
 
             yield return null;
-            foreach (var job in needReRender) yield return job.ReRenderBooklet();
-            needReRender.Clear();
         }
         finally
         {
@@ -266,7 +263,8 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
         if (packet.ReplaceDestTrack == true)
         {
             ReplaceDestTrack(packet);
-            needReRender.Add(this.NetJob);
+            yield return null;
+            NetJob.ReRenderBooklet();
         }
 
         if (packet.ReplaceCar == true)

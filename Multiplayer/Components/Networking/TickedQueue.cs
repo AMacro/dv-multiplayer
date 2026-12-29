@@ -38,7 +38,7 @@ public abstract class TickedQueue<T> : MonoBehaviour
         if (snapshots.Count >= QUEUE_LENGTH_WARNING)
             Multiplayer.LogWarning($"[{GetID()}] Snapshot queue exceeds {QUEUE_LENGTH_WARNING} items. Current size: {snapshots.Count}");
 
-        if (lastReceivedTick > 0 && tick - lastReceivedTick > SNAPSHOT_GAP_WARNING)
+        if (lastReceivedTick > 0 && tick - lastReceivedTick > (SNAPSHOT_GAP_WARNING * (Multiplayer.Settings.DebugLogging ? 1 : 5)))
             Multiplayer.LogWarning($"[{GetID()}] Large gap between snapshots: {tick - lastReceivedTick} ticks.");
 
         lastReceivedTick = tick;
