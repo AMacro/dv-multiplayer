@@ -8,6 +8,7 @@ public enum PlayerLoadingState : byte
 {
     None,
     ReadyForGameData,
+    ReadyForPlayerModels,
     ReadyForWorldState,
     ReadyForTrainSets,
     ReadyForCustomizers,

@@ -21,6 +21,7 @@ using Multiplayer.Components.Networking.Jobs;
 using Multiplayer.Components.Networking.Train;
 using Multiplayer.Components.Networking.World;
 using Multiplayer.ModCompatibility;
+using Multiplayer.Models;
 using Multiplayer.Networking.Data;
 using Multiplayer.Networking.Data.Items;
 using Multiplayer.Networking.Data.Jobs;
@@ -30,10 +31,12 @@ using Multiplayer.Networking.Data.Train;
 using Multiplayer.Networking.Data.World;
 using Multiplayer.Networking.Packets.Clientbound;
 using Multiplayer.Networking.Packets.Clientbound.Jobs;
+using Multiplayer.Networking.Packets.Clientbound.Player;
 using Multiplayer.Networking.Packets.Clientbound.SaveGame;
 using Multiplayer.Networking.Packets.Clientbound.Train;
 using Multiplayer.Networking.Packets.Clientbound.World;
 using Multiplayer.Networking.Packets.Common;
+using Multiplayer.Networking.Packets.Common.PlayerModel;
 using Multiplayer.Networking.Packets.Common.Train;
 using Multiplayer.Networking.Packets.Serverbound;
 using Multiplayer.Networking.Packets.Serverbound.Jobs;
@@ -46,6 +49,7 @@ using Multiplayer.Utils;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text;
@@ -201,6 +205,11 @@ public class NetworkServer : NetworkManager
         netPacketProcessor.SubscribeReusable<ServerboundPlayerPositionPacket, ITransportPeer>(OnServerboundPlayerPositionPacket);
         netPacketProcessor.SubscribeReusable<ServerboundLicensePurchaseRequestPacket, ITransportPeer>(OnServerboundLicensePurchaseRequestPacket);
         netPacketProcessor.SubscribeReusable<ServerboundPlayerPreferenceUpdatePacket, ITransportPeer>(OnServerboundPlayerPreferenceUpdatePacket);
+        netPacketProcessor.SubscribeReusable<CommonModelChangePacket, ITransportPeer>(OnCommonModelChangePacket);
+        netPacketProcessor.SubscribeReusable<CommonModelRequestPacket, ITransportPeer>(OnCommonModelRequestPacket);
+        netPacketProcessor.SubscribeReusable<CommonModelMetadataPacket, ITransportPeer>(OnCommonModelMetadataPacket);
+        netPacketProcessor.SubscribeReusable<CommonModelBeginTransferPacket, ITransportPeer>(OnCommonModelBeginTransferPacket);
+        netPacketProcessor.SubscribeReusable<CommonModelChunkPacket, ITransportPeer>(OnCommonModelChunkPacket);
 
 
         // Train
@@ -357,6 +366,8 @@ public class NetworkServer : NetworkManager
             DeliveryMethod.ReliableUnordered,
             PlayerLoadingState.Complete
         );
+
+        Multiplayer.PlayerModelRegistry.CancelTransfers(peer);
 
         PlayerDisconnected?.Invoke(player);
 
@@ -533,6 +544,16 @@ public class NetworkServer : NetworkManager
         var packet = ClientboundGameParamsPacket.FromGameParams(gameParams);
         packet.FastTravelAdvancesTime = fastTravelAdvancesTime;
         SendPacketToAll(packet, DeliveryMethod.ReliableOrdered, PlayerLoadingState.ReadyForGameData, excludeSelf: true);
+    }
+
+    public void SendCharacterRequest(ITransportPeer peer, string characterId, string SHA256Hash)
+    {
+        var packet = new CommonModelRequestPacket
+        {
+            CharacterId = characterId,
+            SHA256Hash = SHA256Hash
+        };
+        SendPacket(peer, packet, DeliveryMethod.ReliableOrdered);
     }
 
     public void SendWeatherState(ITransportPeer peer = null)
@@ -1254,6 +1275,7 @@ public class NetworkServer : NetworkManager
             packet.Username,
             guid,
             packet.CharacterId,
+            packet.CharacterSHA256,
             packet.IsVR
         );
 
@@ -1268,6 +1290,9 @@ public class NetworkServer : NetworkManager
         };
 
         SendPacket(peer, acceptPacket, DeliveryMethod.ReliableUnordered);
+
+        if (!Multiplayer.PlayerModelRegistry.TryGetModelById(out _, packet.CharacterId, packet.CharacterSHA256) && !string.IsNullOrEmpty(packet.CharacterSHA256))
+            SendCharacterRequest(peer, packet.CharacterId, packet.CharacterSHA256);
     }
 
     private void OnServerboundLoadStateUpdatePacket(ServerboundLoadStateUpdatePacket packet, ITransportPeer peer)
@@ -1304,6 +1329,46 @@ public class NetworkServer : NetworkManager
 
                 SendPacket(peer, gameParamsPacket, DeliveryMethod.ReliableOrdered);
                 SendPacket(peer, ClientboundSaveGameDataPacket.CreatePacket(player), DeliveryMethod.ReliableOrdered);
+
+                break;
+
+
+            case PlayerLoadingState.ReadyForPlayerModels:
+                Log($"Player {player.Username} is ready for player models");
+
+                List<Tuple<string, string>> customModels = [];
+                long totalSize = 0;
+                foreach (ServerPlayer otherPlayer in ServerPlayers)
+                {
+                    if (player.PlayerId == otherPlayer.PlayerId)
+                        continue;
+
+                    if (!string.IsNullOrEmpty(otherPlayer.CharacterSHA256))
+                    {
+                        Multiplayer.PlayerModelRegistry.TryGetModelById(out var model, otherPlayer.CharacterId, otherPlayer.CharacterSHA256);
+                        if (File.Exists(model?.SourcePath))
+                        {
+                            long modelSize = new FileInfo(model.SourcePath).Length;
+                            if (modelSize < PlayerModelRegistry.MAX_BUNDLE_SIZE_BYTES)
+                            {
+                                totalSize += modelSize;
+                                customModels.Add(new Tuple<string, string>(otherPlayer.CharacterId, otherPlayer.CharacterSHA256));
+                            }
+                        }
+                    }
+                }
+
+                if (customModels.Count > 0)
+                {
+                    string[] charIds = customModels.Select(m => m.Item1).ToArray();
+                    string[] charSHA256s = customModels.Select(m => m.Item2).ToArray();
+                    SendPacket(peer, new ClientboundCustomModelList
+                    {
+                        Ids = charIds,
+                        SHA256s = charSHA256s,
+                        TotalSize = totalSize
+                    }, DeliveryMethod.ReliableOrdered);
+                }
 
                 break;
 
@@ -1438,6 +1503,7 @@ public class NetworkServer : NetworkManager
                 Username = player.Username,
                 IsVR = player.IsVR,
                 CharacterId = player.CharacterId,
+                CharacterSHA256 = player.CharacterSHA256,
                 CrewName = player.CrewName,
                 TrackingData = player.TrackingData,
                 Posture = player.Posture,
@@ -1461,6 +1527,7 @@ public class NetworkServer : NetworkManager
                     PlayerId = otherPlayer.PlayerId,
                     Username = otherPlayer.Username,
                     CharacterId = otherPlayer.CharacterId,
+                    CharacterSHA256 = otherPlayer.CharacterSHA256,
                     IsVR = otherPlayer.IsVR,
                     CrewName = otherPlayer.CrewName,
                     CarID = otherPlayer.CarId,
@@ -1519,15 +1586,119 @@ public class NetworkServer : NetworkManager
             return;
         }
 
-        // Store the characterId for other players connecting to the server
-        if (packet.GetPreferencesDictionary().TryGetValue(PlayerPreference.CharacterModel, out string characterId))
-        {
-            player.CharacterId = characterId;
-            preferences.Add(PlayerPreference.CharacterModel, characterId);
-        }
-
         if (preferences.Count > 0)
             SendPlayerPreferencesUpdate(player, preferences);
+    }
+
+    private void OnCommonModelChangePacket(CommonModelChangePacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+        {
+            LogWarning($"Received Model Change from {peer.GetType()}, peerId: {peer.Id}, but could not find matching player.");
+            return;
+        }
+
+        packet.PlayerId = player.PlayerId;
+        player.CharacterId = packet.CharacterId;
+        player.CharacterSHA256 = packet.SHA256Hash;
+
+        if (!Multiplayer.PlayerModelRegistry.TryGetModelById(out _, packet.CharacterId, packet.SHA256Hash) && !string.IsNullOrEmpty(packet.SHA256Hash))
+            SendCharacterRequest(peer, packet.CharacterId, packet.SHA256Hash);
+
+        SendPacketToAll(packet, DeliveryMethod.ReliableOrdered, PlayerLoadingState.Complete, peer);
+    }
+
+    private void OnCommonModelRequestPacket(CommonModelRequestPacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+        {
+            LogWarning($"Received Model Request from {peer.GetType()}, peerId: {peer.Id}, but could not find matching player.");
+            return;
+        }
+
+        Multiplayer.PlayerModelRegistry.RequestModelTransfer
+        (
+            peer,
+            packet.CharacterId,
+            packet.SHA256Hash,
+            (peer, characterId, sha256Hash, length) =>
+            {
+                SendPacket
+                (
+                    peer,
+                    new CommonModelMetadataPacket
+                    {
+                        CharacterId = characterId,
+                        SHA256Hash = sha256Hash,
+                        BundleSize = length
+                    },
+                    DeliveryMethod.ReliableOrdered
+                );
+            }
+        );
+    }
+
+    private void OnCommonModelMetadataPacket(CommonModelMetadataPacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+        {
+            LogWarning($"Received Model Metadata from {peer.GetType()}, peerId: {peer.Id}, but could not find matching player.");
+            return;
+        }
+        var result = Multiplayer.PlayerModelRegistry.RequestModel
+        (
+            peer,
+            packet.CharacterId,
+            packet.SHA256Hash,
+            packet.BundleSize
+        );
+
+        if (result)
+        {
+            SendPacket
+            (
+                peer,
+                new CommonModelBeginTransferPacket
+                {
+                    CharacterId = packet.CharacterId,
+                    SHA256Hash = packet.SHA256Hash,
+                },
+                DeliveryMethod.ReliableOrdered
+            );
+        }
+    }
+
+    private void OnCommonModelBeginTransferPacket(CommonModelBeginTransferPacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+        {
+            LogWarning($"Received Model Begin Transfer from {peer.GetType()}, peerId: {peer.Id}, but could not find matching player.");
+            return;
+        }
+
+        Multiplayer.PlayerModelRegistry.SendPlayerModel
+        (
+            peer,
+            (peer, chunkPacket) => SendPacket(peer, chunkPacket, DeliveryMethod.ReliableOrdered, NetworkChannel.FileTransfer),
+            packet.CharacterId,
+            packet.SHA256Hash
+        );
+    }
+
+    private void OnCommonModelChunkPacket(CommonModelChunkPacket packet, ITransportPeer peer)
+    {
+        if (!TryGetServerPlayer(peer, out ServerPlayer player))
+        {
+            LogWarning($"Received Model Chunk from {peer.GetType()}, peerId: {peer.Id}, but could not find matching player.");
+            return;
+        }
+        Multiplayer.PlayerModelRegistry.ProcessChunk
+        (
+            packet.SHA256Hash,
+            packet.ChunkIndex,
+            packet.ChunkData,
+            peer
+        );
     }
 
     private void OnServerboundTimeAdvancePacket(ServerboundTimeAdvancePacket packet, ITransportPeer peer)

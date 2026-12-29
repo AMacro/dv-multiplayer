@@ -82,6 +82,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   Id: MP_Marko
   DisplayName: Marko
+  licenseExtension: 
+  isBase64License: 0
+  licenseData: 
 --- !u!205 &210910973276874552
 LODGroup:
   m_ObjectHideFlags: 0
