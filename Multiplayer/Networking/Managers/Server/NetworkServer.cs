@@ -367,6 +367,8 @@ public class NetworkServer : NetworkManager
             PlayerLoadingState.Complete
         );
 
+        Multiplayer.PlayerModelRegistry.CancelTransfers(peer);
+
         PlayerDisconnected?.Invoke(player);
 
         player?.Dispose();

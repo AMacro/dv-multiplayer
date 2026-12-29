@@ -16,11 +16,12 @@ internal enum Status
 internal class PlayerModelTransferData : IDisposable
 {
     public const int CHUNK_SIZE = 16 * 1024; // 16 KB
-    public const int PACKET_HEADER = 4 + 2 + 4 + 32 + 4; // PacketType (4 bytes) + ChunkIndex (2 bytes) + SHA256 hash length (4 bytes) + SHA256 hash (32 bytes) + Chunk[] length (4 bytes)
+    public const int PACKET_HEADER = 4 + 2 + 4 + 64 + 4; // PacketType (4 bytes) + ChunkIndex (2 bytes) + SHA256 hash length (4 bytes) + SHA256 hash (64 bytes) + Chunk[] length (4 bytes)
 
     internal string CharacterId { get; private set; }
     internal string SHA256Hash { get; private set; }
 
+    internal ITransportPeer Peer { get; private set; }
     internal bool IsComplete => _currentChunkIndex >= TotalChunks;
     internal bool HasFailed { get; private set; }
     internal float Progress => (float)_currentChunkIndex / TotalChunks;
@@ -33,7 +34,6 @@ internal class PlayerModelTransferData : IDisposable
     private ushort _currentChunkIndex;
     private BinaryWriter _writer;
     private BinaryReader _reader;
-    private ITransportPeer _peer;
     private Action<ITransportPeer, CommonModelChunkPacket> _Sender;
 
     internal PlayerModelTransferData(string filePath, string characterId, string sha256Hash, int bundleSize, ITransportPeer peer, bool sending, Action<ITransportPeer, CommonModelChunkPacket> SenderCallback = null)
@@ -44,7 +44,7 @@ internal class PlayerModelTransferData : IDisposable
         _bundleSize = bundleSize;
         TotalChunks = (ushort)Math.Ceiling((double)_bundleSize / CHUNK_SIZE);
 
-        _peer = peer;
+        Peer = peer;
         _isSending = sending;
         _Sender = SenderCallback;
 
@@ -74,7 +74,7 @@ internal class PlayerModelTransferData : IDisposable
             return;
         }
 
-        if (_peer != peer)
+        if (Peer != peer)
         {
             Multiplayer.LogWarning($"Received chunk for model transfer with SHA256 hash {SHA256Hash} from unexpected peer");
             return;
@@ -83,7 +83,7 @@ internal class PlayerModelTransferData : IDisposable
         if (chunkIndex != _currentChunkIndex)
         {
             Multiplayer.LogWarning($"Received chunk index {chunkIndex} does not match expected index {_currentChunkIndex} for characterId {CharacterId} and SHA256 hash {SHA256Hash}");
-            //return;
+            return;
         }
 
         if (chunkIndex >= TotalChunks)
@@ -111,7 +111,7 @@ internal class PlayerModelTransferData : IDisposable
             _writer.Close();
             _writer.Dispose();
             _writer = null;
-            Multiplayer.Log($"Successfully received model with characterId {CharacterId} and SHA256 hash {SHA256Hash} from peer {_peer.Id}");
+            Multiplayer.Log($"Successfully received model with characterId {CharacterId} and SHA256 hash {SHA256Hash} from peer {Peer.Id}");
         }
     }
 
@@ -128,7 +128,7 @@ internal class PlayerModelTransferData : IDisposable
             return Status.Error;
         }
 
-        if (_peer == null)
+        if (Peer == null)
         {
             Multiplayer.LogWarning($"Attempted to send chunk for model transfer with SHA256 hash {SHA256Hash} but peer is null");
             HasFailed = true;
@@ -142,13 +142,13 @@ internal class PlayerModelTransferData : IDisposable
             int bytesToRead = (int)Math.Min(CHUNK_SIZE, _bundleSize - offset);
 
             int totalBytes = bytesToRead + PACKET_HEADER;
-            if (!_peer.CanFit(totalBytes,NetworkChannel.FileTransfer))
+            if (!Peer.CanFit(totalBytes,NetworkChannel.FileTransfer))
                 return Status.WaitingForBuffer;
 
             byte[] chunkData = _reader.ReadBytes(bytesToRead);
 
             //Multiplayer.LogDebug(() => $"Sending Chunk {_currentChunkIndex} of {TotalChunks}, offset: {offset}, bytesToRead: {bytesToRead}, SHA256: {SHA256Hash}");
-            _Sender(_peer, new CommonModelChunkPacket
+            _Sender(Peer, new CommonModelChunkPacket
             {
                 SHA256Hash = SHA256Hash,
                 ChunkIndex = _currentChunkIndex,
@@ -180,9 +180,26 @@ internal class PlayerModelTransferData : IDisposable
             _writer?.Close();
             _writer?.Dispose();
             _writer = null;
+            TryDeleteFile();
         }
         HasFailed = true;
-    }   
+    }
+
+    internal void TryDeleteFile()
+    {
+        if (_isSending || string.IsNullOrEmpty(FilePath))
+            return;
+
+        try
+        {
+            if (File.Exists(FilePath))
+                File.Delete(FilePath);
+        }
+        catch (Exception ex)
+        {
+            Multiplayer.LogWarning($"Failed to delete transfer file '{FilePath}': {ex.Message}");
+        }
+    }
 
     public void Dispose()
     {

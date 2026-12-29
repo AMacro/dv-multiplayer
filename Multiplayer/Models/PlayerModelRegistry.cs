@@ -20,6 +20,7 @@ public class PlayerModelRegistry
     private const string USER_MODEL_CACHE_DIRECTORY = "Cache";
     public const ushort MAX_BUNDLE_SIZE_MB = 50;
     public const int MAX_BUNDLE_SIZE_BYTES = MAX_BUNDLE_SIZE_MB * 1024 * 1024;
+    private const int CHUNK_RATE_LIMIT = 32; // Maximum number of chunks to send per frame
 
     public event Action<PlayerModelInfo> OnModelTransferred;
 
@@ -350,7 +351,7 @@ public class PlayerModelRegistry
             return;
         }
 
-        if (chunkIndex > transferData.TotalChunks)
+        if (chunkIndex >= transferData.TotalChunks)
         {
             Multiplayer.LogWarning($"Received chunk index {chunkIndex} exceeds total chunks {transferData.TotalChunks} for characterId {sha256Hash}");
             return;
@@ -373,6 +374,21 @@ public class PlayerModelRegistry
         }
 
         transferData.WriteChunk(chunkData, chunkIndex, fromPeer);
+        if (transferData.HasFailed)
+        {
+            Multiplayer.LogWarning($"Model transfer with SHA256 hash {sha256Hash} has failed during chunk processing");
+            transferReceivers.Remove(sha256Hash);
+            pendingTransfers.Remove(sha256Hash); // If the server fails to receive the model it can't send it to other players
+
+            transferData.CancelTransfer();
+            transferData.Dispose();
+            transferData.TryDeleteFile();
+
+            if (preloadInProgress && PendingReceiveCount == 0)
+                preloadInProgress = false;
+            return;
+        }
+
         if (preloadInProgress)
             preloadReceivedSize += chunkData.Length;
 
@@ -388,8 +404,7 @@ public class PlayerModelRegistry
             {
                 Multiplayer.LogWarning($"SHA256 hash mismatch for received model with characterId {transferData.CharacterId}");
                 transferData.Dispose();
-                // Todo: delete file for failed transfer
-                File.Delete(transferData.FilePath);
+                transferData.TryDeleteFile();
             }
             else
             {
@@ -402,17 +417,26 @@ public class PlayerModelRegistry
                     if (pendingTransfers.TryGetValue(transferData.SHA256Hash, out var callbacks))
                     {
                         foreach (var (callback, callbackPeer) in callbacks)
-                        {
                             callback(callbackPeer, transferData.CharacterId, transferData.SHA256Hash, transferData.Length);
-                        }
-                        pendingTransfers.Remove(transferData.SHA256Hash);
                     }
                 }
                 else
+                {
                     Multiplayer.LogWarning($"Failed to load model with characterId {transferData.CharacterId} from transfer");
+                    transferData.Dispose();
+                    transferData.TryDeleteFile();
+                }
             }
 
+            pendingTransfers.Remove(transferData.SHA256Hash);
+
             transferData.Dispose();
+        }
+
+        if (preloadInProgress && PendingReceiveCount == 0)
+        {
+            Multiplayer.Log($"Preload of models complete");
+            preloadInProgress = false;
         }
     }
 
@@ -438,19 +462,24 @@ public class PlayerModelRegistry
     private IEnumerator SendBatches()
     {
         int senderCtr = 0;
+        bool incSenderCtr;
+        int sentChunksThisFrame = 0;
 
         while (transferSenders.Count > 0)
         {
             var transferData = transferSenders[senderCtr];
 
+            incSenderCtr = true;
+
             Status status = Status.Success;
-            while (status == Status.Success)
+            while (status == Status.Success && sentChunksThisFrame < CHUNK_RATE_LIMIT)
             {
                 if (transferData.HasFailed)
                 {
                     Multiplayer.LogWarning($"Model transfer with SHA256 hash {transferData.SHA256Hash} has failed, removing from send queue.");
                     transferSenders.RemoveAt(senderCtr);
                     transferData.Dispose();
+                    incSenderCtr = false;
                     break;
                 }
                 if (transferData.IsComplete)
@@ -458,6 +487,7 @@ public class PlayerModelRegistry
                     Multiplayer.Log($"Model transfer with SHA256 hash {transferData.SHA256Hash} is complete, removing from send queue.");
                     transferSenders.RemoveAt(senderCtr);
                     transferData.Dispose();
+                    incSenderCtr = false;
                     break;
                 }
                 status = transferData.TrySendNextChunk();
@@ -466,16 +496,24 @@ public class PlayerModelRegistry
                     Multiplayer.LogWarning($"Failed to read next chunk for model transfer with SHA256 hash {transferData.SHA256Hash}, removing from send queue.");
                     transferSenders.RemoveAt(senderCtr);
                     transferData.Dispose();
+                    incSenderCtr = false;
                     break;
                 }
+                if (status == Status.Success)
+                    sentChunksThisFrame++; // chunks may be full or partial
             }
 
-            senderCtr++;
+            if (incSenderCtr)
+                senderCtr++;
 
-            if (senderCtr >= transferSenders.Count)
-            {
+            bool resetSenderCtr = senderCtr >= transferSenders.Count;
+            if (resetSenderCtr)
                 senderCtr = 0;
-                yield return null;// new WaitForSeconds(0.2f); // Wait for 0.2 seconds before sending the next batch of chunks
+
+            if (resetSenderCtr || sentChunksThisFrame >= CHUNK_RATE_LIMIT)
+            {
+                sentChunksThisFrame = 0;
+                yield return null;
             }
         }
 
@@ -502,5 +540,34 @@ public class PlayerModelRegistry
             if (!Multiplayer.PlayerModelRegistry.TryGetModelById(out _, characterIds[i], sha256Hashes[i]))
                 NetworkLifecycle.Instance.Client.SendCharacterRequest(characterIds[i], sha256Hashes[i]);
         }
+    }
+
+    public void CancelTransfers(ITransportPeer peer)
+    {
+        if (peer == null)
+            return;
+
+        // clean up ongoing receiver transfers
+        var transferHashes = transferReceivers
+                        .Where(kvp => kvp.Value.Peer == peer)
+                        .Select(kvp => kvp.Key)
+                        .ToList();
+
+        foreach (var hash in transferHashes)
+        {
+            var transfer = transferReceivers[hash];
+            transferReceivers.Remove(hash);
+            pendingTransfers.Remove(hash);
+            transfer.CancelTransfer();
+        }
+
+        // clean up ongoing sender transfers
+        foreach (var transfer in transferSenders)
+            if (transfer.Peer == peer)
+                transfer.CancelTransfer();
+
+        // clean up pending transfers
+        foreach (var list in pendingTransfers.Values)
+            list.RemoveAll(item => item.Item2 == peer);
     }
 }

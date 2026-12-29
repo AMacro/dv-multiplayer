@@ -472,6 +472,8 @@ public class NetworkClient : NetworkManager
             NetworkLifecycle.Instance.TriggerMainMenuEventLater();
         }
 
+        Multiplayer.PlayerModelRegistry.CancelTransfers(peer);
+
         LogDebug(() => $"OnPeerDisconnected() calling onDisconnect({disconnectReason}, {disconnectMessage})");
         onDisconnect(disconnectReason, disconnectMessage);
     }
