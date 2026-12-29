@@ -46,6 +46,7 @@ namespace MultiplayerCharacter.Framework
             }
             catch (Exception ex)
             {
+                Debug.LogError($"Failed to export license to {path}: {ex.Message}");
                 return false;
             }
 
