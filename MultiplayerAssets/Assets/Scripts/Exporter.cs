@@ -11,12 +11,16 @@ namespace Multiplayer.Editor
     public static class Exporter
     {
         private const string ASSET_BUNDLE_NAME = "multiplayer";
-        private const string DEST_DIR = "../build";
+        private const string BUILD_DEST_DIR = "../build";
+        private const string SDK_DEST_DIR = "../MultiplayerCharacterSDK/Assets/MultiplayerCharacterSDK/Plugins";
         private const string ASSET_BUNDLE_DEST_NAME = ASSET_BUNDLE_NAME + ".assetbundle";
-        private static readonly string[] COPY_DLLS = {
+        private static readonly string[] COPY_DLLS_TO_BUILD = {
             "MultiplayerAssets.dll",
             "MultiplayerCharacter.dll"
             //"UnityChan.dll"
+        };
+        private static readonly string[] COPY_DLLS_TO_SDK = {
+            "MultiplayerCharacter.dll"
         };
 
         [MenuItem("Multiplayer/Build Asset Bundle and Scripts")]
@@ -31,9 +35,9 @@ namespace Multiplayer.Editor
         {
             Debug.Log("Building Asset Bundle");
 
-            Directory.CreateDirectory(DEST_DIR);
+            Directory.CreateDirectory(BUILD_DEST_DIR);
 
-            string destFile = Path.Combine(DEST_DIR, ASSET_BUNDLE_DEST_NAME);
+            string destFile = Path.Combine(BUILD_DEST_DIR, ASSET_BUNDLE_DEST_NAME);
 
             AssetBundleBuild build = new AssetBundleBuild {
                 assetBundleName = ASSET_BUNDLE_NAME,
@@ -63,12 +67,13 @@ namespace Multiplayer.Editor
                 return;
 
             Debug.Log("Validation passed, building Scripts");
-            Directory.CreateDirectory(DEST_DIR);
+            Directory.CreateDirectory(BUILD_DEST_DIR);
             string buildDir = CreateTmpDir();
             string exePath = Path.Combine(buildDir, Path.GetRandomFileName());
             string managedFolder = $"{Path.Combine(buildDir, Path.GetFileNameWithoutExtension(exePath))}_Data/Managed";
             BuildPipeline.BuildPlayer(Array.Empty<string>(), exePath, BuildTarget.StandaloneWindows64, BuildOptions.None);
-            foreach (string dll in COPY_DLLS)
+
+            foreach (string dll in COPY_DLLS_TO_BUILD)
             {
                 string sourceName = Path.Combine(managedFolder, dll);
                 if (!File.Exists(sourceName))
@@ -77,10 +82,34 @@ namespace Multiplayer.Editor
                     return;
                 }
 
-                string destName = Path.Combine(DEST_DIR, dll);
+                string destName = Path.Combine(BUILD_DEST_DIR, dll);
                 if (File.Exists(destName))
                     File.Delete(destName);
-                File.Move(sourceName, destName);
+                File.Copy(sourceName, destName);
+            }
+
+            Directory.CreateDirectory(SDK_DEST_DIR);
+            foreach (string dll in COPY_DLLS_TO_SDK)
+            {
+                string sourceName = Path.Combine(managedFolder, dll);
+                if (!File.Exists(sourceName))
+                {
+                    Debug.LogError($"Could not find {sourceName} in build! You can inspect the build at '{buildDir}'.");
+                    return;
+                }
+                string destName = Path.Combine(SDK_DEST_DIR, dll);
+                if (File.Exists(destName))
+                    File.Delete(destName);
+                File.Copy(sourceName, destName);
+            }
+
+            // cleanup
+            var dlls = COPY_DLLS_TO_BUILD.Union(COPY_DLLS_TO_SDK).ToArray();
+            foreach (string dll in dlls)
+            {
+                string sourceName = Path.Combine(managedFolder, dll);
+                if (File.Exists(sourceName))
+                    File.Delete(sourceName);
             }
 
             Directory.Delete(buildDir, true);
