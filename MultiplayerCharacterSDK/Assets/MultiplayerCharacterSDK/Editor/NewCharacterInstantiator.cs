@@ -98,7 +98,7 @@ public class NewCharacterInstantiator : EditorWindow
             }
             else
             {
-                Debug.Log($"Picked Object is {PrefabUtility.GetPrefabAssetType(pickedObject)}");
+                //Debug.Log($"Picked Object is {PrefabUtility.GetPrefabAssetType(pickedObject)}");
                 EditorUtility.DisplayDialog
                 (
                     "Invalid Asset Type",
@@ -160,7 +160,7 @@ public class NewCharacterInstantiator : EditorWindow
 
     private void CreatePrefab(string displayName, string sanitisedId, string licensePath, GameObject characterModel)
     {
-        Debug.Log($"CreatePrefab({displayName}, {sanitisedId}) lastCreatePath: {lastCreatePath}");
+        //Debug.Log($"CreatePrefab({displayName}, {sanitisedId}) lastCreatePath: {lastCreatePath}");
 
         string defaultPath = Path.Combine(Application.dataPath, DEFAULT_PREFAB_CREATE_PATH);
         if (!Directory.Exists(defaultPath))
@@ -171,7 +171,7 @@ public class NewCharacterInstantiator : EditorWindow
             lastCreatePath :
             defaultPath;
 
-        Debug.Log($"CreatePrefab({displayName}, {sanitisedId}) start path: {startPath}");
+        //Debug.Log($"CreatePrefab({displayName}, {sanitisedId}) start path: {startPath}");
 
         string destinationFolder = EditorUtility.SaveFolderPanel("Select a Folder Inside Assets/", startPath, "");
 

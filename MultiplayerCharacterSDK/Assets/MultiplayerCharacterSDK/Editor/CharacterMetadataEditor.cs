@@ -301,17 +301,17 @@ public class CharacterMetadataEditor : Editor
 
         // Editing inside Prefab Stage (Isolation Mode)
         var prefabStage = UnityEditor.Experimental.SceneManagement.PrefabStageUtility.GetPrefabStage(obj);
-        Debug.Log($"Prefab Stage: {prefabStage?.prefabAssetPath ?? "null"}");
+        //Debug.Log($"Prefab Stage: {prefabStage?.prefabAssetPath ?? "null"}");
         if (prefabStage != null)
             return prefabStage.prefabAssetPath;
 
         // Selecting the Prefab Asset directly in the Project window
-        Debug.Log($"Is Part of Prefab Asset: {PrefabUtility.IsPartOfPrefabAsset(obj)}");
+        //Debug.Log($"Is Part of Prefab Asset: {PrefabUtility.IsPartOfPrefabAsset(obj)}");
         if (PrefabUtility.IsPartOfPrefabAsset(obj))
             return AssetDatabase.GetAssetPath(obj);
 
         // Selecting a Prefab Instance inside a Scene
-        Debug.Log($"Is Part of Prefab Instance: {PrefabUtility.IsPartOfPrefabInstance(obj)}");
+        //Debug.Log($"Is Part of Prefab Instance: {PrefabUtility.IsPartOfPrefabInstance(obj)}");
         if (PrefabUtility.IsPartOfPrefabInstance(obj))
             return PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(obj);
 
