@@ -24,10 +24,10 @@ namespace MultiplayerCharacter.Physics
         public bool CompensateForRootMotion = true;
 
         //Ebata
-        public float stiffnessForce;
-        public AnimationCurve stiffnessCurve;
-        public float dragForce;
-        public AnimationCurve dragCurve;
+        public float stiffnessForce = 0.01f;
+        public AnimationCurve stiffnessCurve = AnimationCurve.Linear(0f, 1f, 1f, 1f);
+        public float dragForce = 0.4f;
+        public AnimationCurve dragCurve = AnimationCurve.Linear(0f, 1f, 1f, 1f);
         public SpringBone[] springBones;
 
         private Vector3 lastManagerPosition;
@@ -42,13 +42,13 @@ namespace MultiplayerCharacter.Physics
         void Update()
         {
 #if UNITY_EDITOR
-		//Kobayashi
-		if(dynamicRatio >= 1.0f)
-			dynamicRatio = 1.0f;
-		else if(dynamicRatio <= 0.0f)
-			dynamicRatio = 0.0f;
-		//Ebata
-		UpdateParameters();
+        //Kobayashi
+        if(dynamicRatio >= 1.0f)
+            dynamicRatio = 1.0f;
+        else if(dynamicRatio <= 0.0f)
+            dynamicRatio = 0.0f;
+        //Ebata
+        UpdateParameters();
 #endif
         }
 
@@ -96,6 +96,19 @@ namespace MultiplayerCharacter.Physics
                     prop.SetValue(springBones[i], baseValue * scale);
                 }
             }
+        }
+
+        // Called when the script is added in the editor or reset in the inspector
+        private void Reset()
+        {
+            dynamicRatio = 1.0f;
+            stiffnessForce = 0.01f;
+            stiffnessCurve = AnimationCurve.Linear(0f, 1f, 1f, 1f);
+            dragForce = 0.4f;
+            dragCurve = AnimationCurve.Linear(0f, 1f, 1f, 1f);
+
+            // Bonus: Auto-gather all SpringBone components in child hierarchy!
+            springBones = GetComponentsInChildren<SpringBone>(true);
         }
     }
 }
