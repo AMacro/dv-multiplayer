@@ -8,6 +8,7 @@ public class SDKProjectConfigurator
     static SDKProjectConfigurator()
     {
         EditorApplication.delayCall += ConfigureProjectSettings;
+        EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
     }
 
     public static void ConfigureProjectSettings()
@@ -81,6 +82,24 @@ public class SDKProjectConfigurator
         {
             Debug.Log("[Multiplayer SDK] Project settings updated to match game requirements.");
             serializedSettings.ApplyModifiedProperties();
+        }
+    }
+
+    private static void OnPlayModeStateChanged(PlayModeStateChange state)
+    {
+        // When returning to Edit Mode after testing in Play Mode, force Unity 2019.4
+        // to re-register [AddComponentMenu] entries from MultiplayerCharacter.dll
+        if (state == PlayModeStateChange.EnteredEditMode)
+        {
+            string[] dllGuids = AssetDatabase.FindAssets("MultiplayerCharacter");
+            foreach (string guid in dllGuids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (path.EndsWith(".dll", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+                }
+            }
         }
     }
 }
