@@ -149,6 +149,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   Id: MP_Milica
   DisplayName: Milica
+  licenseExtension: 
+  isBase64License: 0
+  licenseData: 
 --- !u!205 &311162827072017214
 LODGroup:
   m_ObjectHideFlags: 0
@@ -168,23 +171,7 @@ LODGroup:
     renderers: []
   - screenRelativeHeight: 0.05
     fadeTransitionWidth: 0
-    renderers:
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
-    - renderer: {fileID: 0}
+    renderers: []
   - screenRelativeHeight: 0.001
     fadeTransitionWidth: 0
     renderers: []
@@ -242,6 +229,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   dynamicRatio: 1
+  CompensateForRootMotion: 1
   stiffnessForce: 0.01
   stiffnessCurve:
     serializedVersion: 2
@@ -365,6 +353,11 @@ PrefabInstance:
         type: 3}
       propertyPath: m_RootOrder
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 960aab9bb0e12104fbbe7c97eed0cf93,
+        type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.985
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 960aab9bb0e12104fbbe7c97eed0cf93,
         type: 3}

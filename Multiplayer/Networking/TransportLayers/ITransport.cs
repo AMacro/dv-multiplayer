@@ -13,14 +13,13 @@ public interface ITransport
 
     bool Start();
     bool Start(int port);
-    bool Start(IPAddress ipv4, IPAddress ipv6, int port);
+    bool Start(IPAddress ipv4, IPAddress ipv6, int port );
     void Stop(bool sendDisconnectPackets);
     void PollEvents();
     void UpdateSettings(Settings settings);
 
     // Connection management
     ITransportPeer Connect(string address, int port, NetDataWriter data);
-    void Send(ITransportPeer peer, NetDataWriter writer, DeliveryMethod deliveryMethod);
 
     // Events
     event Action<NetDataReader, IConnectionRequest> OnConnectionRequest;
@@ -42,8 +41,11 @@ public interface ITransportPeer
 {
     int Id { get; }
     TransportConnectionState ConnectionState { get; }
-    void Send(NetDataWriter writer, DeliveryMethod deliveryMethod);
+    void Send(NetDataWriter writer, DeliveryMethod deliveryMethod, byte channel = 0);
     void Disconnect(NetDataWriter data = null);
+    long GetBufferUsed(NetworkChannel channel = NetworkChannel.GameState, bool ordered = true);
+    long GetBufferSize(NetworkChannel channel = NetworkChannel.GameState, bool ordered = true);
+    bool CanFit(int length, NetworkChannel channel = NetworkChannel.GameState, bool ordered = true);
 }
 
 public enum TransportConnectionState

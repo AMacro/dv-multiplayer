@@ -1,6 +1,6 @@
 using DV;
 using DV.Damage;
-using UnityChan;
+using MultiplayerCharacter.Physics;
 using UnityEngine;
 
 namespace Multiplayer.Components.Networking.Player;

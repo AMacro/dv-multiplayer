@@ -3,7 +3,7 @@
         <TargetFramework>net48</TargetFramework>
         <LangVersion>latest</LangVersion>
         <RootNamespace>Multiplayer</RootNamespace>
-        <InformationalVersion>0.1.16.0</InformationalVersion>
+        <InformationalVersion>0.1.17.0</InformationalVersion>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Krafs.Publicizer" Version="2.3.0">
@@ -73,8 +73,8 @@
         <PackageReference Include="Humanizer.Core" Version="2.14.1" />
         <ProjectReference Include="..\MultiplayerAPI\MultiplayerAPI.csproj" />
         <Reference Include="I2.Localization" />
-        <Reference Include="MultiplayerEditor">
-            <HintPath>../build/MultiplayerEditor.dll</HintPath>
+        <Reference Include="MultiplayerAssets">
+            <HintPath>../build/MultiplayerAssets.dll</HintPath>
         </Reference>
         <Reference Include="Microsoft.CSharp" />
         <Reference Include="net.smkd.vector3d" />
@@ -82,8 +82,8 @@
         <Reference Include="RootMotion" />
         <Reference Include="Stateless" />
         <Reference Include="UniTask" />
-        <Reference Include="UnityChan">
-            <HintPath>../build/UnityChan.dll</HintPath>
+        <Reference Include="MultiplayerCharacter">
+            <HintPath>../build/MultiplayerCharacter.dll</HintPath>
         </Reference>
         <Reference Include="WorldStreamer" />
     </ItemGroup>
@@ -115,7 +115,7 @@
     </Target>
     <Target Name="PostBuild" AfterTargets="PostBuildEvent" DependsOnTargets="PostBuildMacros">
         <!-- Sign Assemblies if in 'Release' -->
-        <Exec Condition="$(ConfigurationName) == 'Release' AND $(Cert-Thumb) != ''" Command="&quot;$(SignToolPath)SignTool.exe&quot; sign /sha1 $(Cert-Thumb) /fd SHA256 /t http://timestamp.sectigo.com &quot;$(TargetPath)&quot; &quot;$(OutDir)/LiteNetLib.dll&quot;" />
+        <Exec Condition="$(ConfigurationName) == 'Release' AND $(Cert-Thumb) != ''" Command="&quot;$(SignToolPath)SignTool.exe&quot; sign /sha1 $(Cert-Thumb) /fd SHA256 /t http://timestamp.sectigo.com &quot;$(TargetPath)&quot; &quot;$(OutDir)/LiteNetLib.dll&quot; &quot;../build/MultiplayerAssets.dll&quot; &quot;../build/MultiplayerCharacter.dll&quot;" />
         <!-- Copy to build folder -->
         <Copy SourceFiles="../info.json;../locale.csv;../LICENSE;$(TargetPath);$(OutDir)/Humanizer.dll;$(OutDir)/LiteNetLib.dll" DestinationFolder="../build/" />
         <!-- Update Json, copy to game directory and make package if in 'Release' -->
