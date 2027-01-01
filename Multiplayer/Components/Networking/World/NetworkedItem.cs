@@ -8,6 +8,7 @@ using DV.JObjectExtstensions;
 using Multiplayer.Components.Networking.Train;
 using Multiplayer.Networking.Data;
 using Multiplayer.Networking.Data.Items;
+using Multiplayer.Patches.World.Items;
 using Multiplayer.Utils;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -81,6 +82,20 @@ public class NetworkedItem : IdMonoBehaviour<ushort, NetworkedItem>
     /// must not be reported back as local changes, or two machines would echo the same change forever.
     /// </summary>
     public static int ApplyingRemoteState { get; private set; }
+
+    /// <summary>Runs an action on behalf of another machine, so the game events it causes are not reported back.</summary>
+    public static void RunAsRemote(Action action)
+    {
+        ApplyingRemoteState++;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            ApplyingRemoteState--;
+        }
+    }
 
     public static bool IsWorldState(ItemState state)
     {
@@ -306,6 +321,9 @@ public class NetworkedItem : IdMonoBehaviour<ushort, NetworkedItem>
 
     public void FinaliseTrackedValues()
     {
+        if (!registrationComplete && gadgetItem != null)
+            GadgetSettings.Register(this, gadgetItem.Gadget);
+
         registrationComplete = true;
 
         while (pendingSnapshots.Count > 0)
@@ -538,7 +556,7 @@ public class NetworkedItem : IdMonoBehaviour<ushort, NetworkedItem>
                 ApplySaveData(snapshot.SaveData, fromClient);
 
             if ((snapshot.UpdateType.HasFlag(ItemUpdateData.ItemUpdateType.Create) || snapshot.UpdateType.HasFlag(ItemUpdateData.ItemUpdateType.ObjectState))
-                && trackedItem != null && snapshot.States != null)
+                && trackedValues.Count > 0 && snapshot.States != null)
             {
                 ApplyTrackedValues(snapshot.States, fromClient);
             }
@@ -770,11 +788,21 @@ public class NetworkedItem : IdMonoBehaviour<ushort, NetworkedItem>
         if (gadgetData.ContainsKey(GadgetBase.KEY_LINKS) && gadget.HasAnyWirePorts)
             gadget.wiring.UnwireAll();
 
-        foreach (Mount mount in gadget.GetComponentsInChildren<Mount>(true))
-            mount.UnmountGadget();
+        // Mounts are synced by the mounted gadget (see GadgetSettings). The save data is only used for a gadget that
+        // arrived before its mount, and never from a client, whose UIDs may not match the host's yet.
+        Mount mount = gadget.GetComponentInChildren<Mount>(true);
+        if (mount != null && (fromClient || mount.IsInUse || IsAlreadyMounted(gadget.Custom, gadgetData)))
+            gadgetData.Remove(Mount.KEY_MOUNTED_GADGET_UID);
 
         gadget.SaveDataLoaded(gadgetData);
         gadget.AfterSaveDataLoaded(gadgetData);
+    }
+
+    private static bool IsAlreadyMounted(Customization customization, JObject mountData)
+    {
+        int uid = mountData.GetInt(Mount.KEY_MOUNTED_GADGET_UID) ?? 0;
+        return uid != 0 && customization.TryGetCustomizerByUID(uid, out TrainCarCustomization.TrainCarCustomizerBase customizer)
+            && customizer is GadgetBase mounted && mounted.MountedOn != null;
     }
 
     #endregion
