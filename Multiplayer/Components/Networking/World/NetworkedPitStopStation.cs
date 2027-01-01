@@ -438,12 +438,12 @@ public class NetworkedPitStopStation : IdMonoBehaviour<ushort, NetworkedPitStopS
     /// </summary>
     private IEnumerator Init()
     {
-        Multiplayer.Log($"Initialising Station {Station.GetObjectPath()}");
+        Multiplayer.LogDebug(()=>$"Initialising Station {Station.GetObjectPath()}");
 
         while (Station?.pitstop == null)
             yield return new WaitForEndOfFrame();
 
-        Multiplayer.Log($"Pitstop {Station.GetObjectPath()} initialised");
+        Multiplayer.LogDebug(()=>$"Pitstop {Station.GetObjectPath()} initialised");
 
         if (NetworkLifecycle.Instance.IsHost())
         {
