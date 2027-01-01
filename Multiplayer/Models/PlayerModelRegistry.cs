@@ -232,15 +232,20 @@ public class PlayerModelRegistry
         // Model not found in loaded chache, attempt to load it from the cache directory
         foreach (var modelFile in Directory.EnumerateFiles(cachePath, $"{characterId}*{USER_MODEL_EXTENSION}"))
         {
-            // Check the hash
-            var fileHash = ComputeFileSha256(modelFile);
-            if (sha256Hash != fileHash)
+            // Files still being received are incomplete and locked
+            if (transferReceivers.Values.Any(transfer => string.Equals(transfer.FilePath, modelFile, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
-            var modelFileName = Path.GetFileName(modelFile).ToLowerInvariant();
-            Multiplayer.Log($"Attempting to load cached model from {modelFile} with bundle name {modelFileName}");
             try
             {
+                // Check the hash
+                var fileHash = ComputeFileSha256(modelFile);
+                if (!string.Equals(sha256Hash, fileHash, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var modelFileName = Path.GetFileName(modelFile).ToLowerInvariant();
+                Multiplayer.Log($"Attempting to load cached model from {modelFile} with bundle name {modelFileName}");
+
                 var userModelBundle = AssetBundle.GetAllLoadedAssetBundles()
                                       .FirstOrDefault(bundle => bundle.name == modelFileName) ??
                                       AssetBundle.LoadFromFile(modelFile);
@@ -302,9 +307,9 @@ public class PlayerModelRegistry
             return false;
         }
 
-        if (transferReceivers.ContainsKey(sha256Hash))
+        // The host's client and server share this registry, so the model may have already arrived (potential race condition)
+        if (transferReceivers.ContainsKey(sha256Hash) || TryGetModelById(out _, characterId, sha256Hash))
             return false;
-
 
         string cachePath = Path.Combine(Multiplayer.ModEntry.Path, USER_MODEL_DIRECTORY, USER_MODEL_CACHE_DIRECTORY);
 
@@ -456,7 +461,9 @@ public class PlayerModelRegistry
         var transferData = new PlayerModelTransferData(model.SourcePath, characterId, sha256Hash, (int)new FileInfo(model.SourcePath).Length, peer, true, SenderCallback);
         transferSenders.Add(transferData);
 
-        sendCoroutine ??= CoroutineManager.Instance.StartCoroutine(SendBatches());
+        // Uploads can start in the main menu (during connecting sequence), we need to ensure the coroutine survives scene changes
+        // CoroutineManager is stopped at scene change.
+        sendCoroutine ??= NetworkLifecycle.Instance.StartCoroutine(SendBatches());
     }
 
     private IEnumerator SendBatches()
