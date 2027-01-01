@@ -122,6 +122,8 @@ public static class NetworkedCarSpawner
         else
             Multiplayer.LogDebug(() => $"SpawnCar({spawnPart.CarId}) PaintInterior is null: {trainCar.PaintInterior == null}, spawnPart.PaintInterior is null: {spawnPart.PaintInterior == null}");
 
+        CustomizationHoleSync.SetHoles(trainCar.Customization, spawnPart.CustomizationHoles);
+
         //Add networked components
         NetworkedTrainCar networkedTrainCar = trainCar.gameObject.GetOrAddComponent<NetworkedTrainCar>();
         networkedTrainCar.NetId = spawnPart.NetId;

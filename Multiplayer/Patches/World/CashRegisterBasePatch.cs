@@ -31,9 +31,7 @@ public class CashRegisterBasePatch
             return true;
         }
 
-        if (netCashRegister.IsShopRegister)
-            return true;
-
+        // Undo the local wallet spend; the host takes the money from the shared wallet
         Inventory.Instance.AddMoney(amount);
 
         CoroutineManager.Instance.StartCoroutine(netCashRegister.AddCash(amount));

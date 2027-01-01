@@ -269,6 +269,10 @@ public class NetworkClient : NetworkManager
 
         // World Sync
         netPacketProcessor.SubscribeNetSerializable<CommonItemChangePacket>(OnCommonItemChangePacket);
+        netPacketProcessor.SubscribeReusable<CommonCustomizationHolePacket>(OnCommonCustomizationHolePacket);
+        netPacketProcessor.SubscribeReusable<ClientboundItemRegisteredPacket>(OnClientboundItemRegisteredPacket);
+        netPacketProcessor.SubscribeReusable<ClientboundShopBasketPacket>(ShopSync.Client_ApplyBasket);
+        netPacketProcessor.SubscribeReusable<ClientboundShopStockPacket>(ShopSync.Client_ApplyStock);
         netPacketProcessor.SubscribeReusable<CommonPitStopInteractionPacket>(OnCommonPitStopInteractionPacket);
         netPacketProcessor.SubscribeNetSerializable<CommonPitStopPlugInteractionPacket>(OnCommonPitStopPlugInteractionPacket);
         netPacketProcessor.SubscribeReusable<ClientboundPitStopBulkUpdatePacket>(OnClientboundPitStopBulkUpdatePacket);
@@ -1585,6 +1589,16 @@ public class NetworkClient : NetworkManager
     }
 
 
+    private void OnClientboundItemRegisteredPacket(ClientboundItemRegisteredPacket packet)
+    {
+        NetworkedItemManager.Instance.Client_OnItemRegistered(packet.TemporaryId, packet.NetId);
+    }
+
+    private void OnCommonCustomizationHolePacket(CommonCustomizationHolePacket packet)
+    {
+        CustomizationHoleSync.Apply(packet);
+    }
+
     private void OnCommonItemChangePacket(CommonItemChangePacket packet)
     {
         //LogDebug(() => $"OnCommonItemChangePacket({packet?.Items?.Count})");
@@ -1619,7 +1633,7 @@ public class NetworkClient : NetworkManager
         //    return debug;
         //});
 
-        //NetworkedItemManager.Instance.ReceiveSnapshots(packet.Items, null);
+        NetworkedItemManager.Instance.ReceiveSnapshots(packet.Items, null);
     }
 
     private void OnCommonPaintThemePacket(CommonPaintThemePacket packet)
@@ -2204,6 +2218,26 @@ public class NetworkClient : NetworkManager
             Rotation = rotation,
 
         }, DeliveryMethod.ReliableOrdered);
+    }
+
+    public void SendShopScan(ushort shopIndex, ushort moduleIndex)
+    {
+        SendPacketToServer(new ServerboundShopScanPacket { ShopIndex = shopIndex, ModuleIndex = moduleIndex }, DeliveryMethod.ReliableOrdered);
+    }
+
+    public void SendStashMoney(ushort itemNetId)
+    {
+        SendPacketToServer(new ServerboundStashMoneyPacket { ItemNetId = itemNetId }, DeliveryMethod.ReliableOrdered);
+    }
+
+    public void SendPlayerInventory(PlayerItemSaveData[] items)
+    {
+        SendPacketToServer(new ServerboundPlayerInventoryPacket { Items = items }, DeliveryMethod.ReliableOrdered);
+    }
+
+    public void SendCustomizationHole(CommonCustomizationHolePacket packet)
+    {
+        SendPacketToServer(packet, DeliveryMethod.ReliableOrdered);
     }
 
     public void SendItemsChangePacket(List<ItemUpdateData> items)

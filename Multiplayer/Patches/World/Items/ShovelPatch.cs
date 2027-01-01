@@ -46,6 +46,9 @@ public static class ShovelPatch
             value =>
             {
                 shovelNonPhysicalCoal.coalMassLoaded = value;
+                // Show the received amount of coal on the shovel
+                if (shovelNonPhysicalCoal.loadedCoalVisual != null)
+                    shovelNonPhysicalCoal.UpdateLoadedCoal();
             }
             );
 

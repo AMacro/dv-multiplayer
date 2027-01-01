@@ -32,6 +32,12 @@ public class IdPool<T> where T : struct
 
     public void ReleaseId(T id)
     {
+        // The default value is never issued by NextId; accepting it back would later hand
+        // id 0 ("no id") to a real object, which could then never be referenced over the network.
+        // (Fix originally identified in AMacro/dv-multiplayer#164.)
+        if (EqualityComparer<T>.Default.Equals(id, default))
+            return;
+
         releasedIds.Enqueue(id);
     }
 

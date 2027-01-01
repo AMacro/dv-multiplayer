@@ -1,72 +1,51 @@
+using DV.CabControls;
 using HarmonyLib;
 using Multiplayer.Components.Networking.World;
 using Multiplayer.Utils;
-using System;
-using System.Diagnostics;
+using UnityEngine;
 
 namespace Multiplayer.Patches.World.Items;
 
-/*
 [HarmonyPatch(typeof(Lantern))]
 public static class LanternPatch
 {
-    [HarmonyPatch(nameof(Lantern.Awake))]
-    [HarmonyPostfix]
-    static void Awake(Lantern __instance)
-    {
-        var networkedItem = __instance?.gameObject?.GetOrAddComponent<NetworkedItem>();
-        if (networkedItem == null)
-        {
-            Multiplayer.LogError($"LanternAwakePatch.Awake() networkedItem returned null!");
-            return;
-        }
+    private const float WICK_TOLERANCE = 0.01f;
 
-        networkedItem.Initialize(__instance);
-    }
-
+    // Also runs for the end-of-train lantern, which calls the base method. The knob is assigned here.
     [HarmonyPatch(nameof(Lantern.Initialize))]
     [HarmonyPostfix]
-    static void Initialize(Lantern __instance)
+    private static void Initialize(Lantern __instance)
     {
+        Lantern lantern = __instance;
+        NetworkedItem netItem = lantern.gameObject.GetOrAddComponent<NetworkedItem>();
+        netItem.Initialize(lantern);
 
-        var networkedItem = __instance?.gameObject?.GetOrAddComponent<NetworkedItem>();
+        netItem.RegisterTrackedValue(
+            "wickSize",
+            () => lantern.wickSize,
+            value =>
+            {
+                lantern.UpdateWickRelatedLogic(value);
 
-        if(networkedItem == null)
-        {
-            Multiplayer.LogError($"Lantern.Initialize() networkedItem Not Found!");
-            return;
-        }
+                // The knob drives the wick, so it has to follow or it would set the old value again
+                if (lantern.knob != null && lantern.gameObject.activeInHierarchy)
+                    lantern.knob.SetValue(value, default);
+                else
+                    lantern.loadKnobValueOnEnable = true;
+            },
+            (current, last) => current != last && (Mathf.Abs(current - last) > WICK_TOLERANCE || current == 0f || current == 1f));
 
-        try
-        {
-            // Register the values you want to track with both getters and setters
-            networkedItem.RegisterTrackedValue(
-                    "wickSize",
-                    () => __instance.wickSize,
-                    value =>
-                    {
-                        __instance.UpdateWickRelatedLogic(value);
-                    }
-                    );
+        netItem.RegisterTrackedValue(
+            "Ignited",
+            () => lantern.flame != null && lantern.flame.IsLit,
+            value =>
+            {
+                if (lantern.flame == null || lantern.flame.IsLit == value)
+                    return;
 
-            networkedItem.RegisterTrackedValue(
-                "Ignited",
-                () => __instance.igniter.enabled,
-                value =>
-                        {
-                            if (value)
-                                __instance.Ignite(1);
-                            else
-                                __instance.OnFlameExtinguished();
-                        }
-                );
+                lantern.flame.UpdateFlameIntensity(value ? Mathf.Max(lantern.wickSize, WICK_TOLERANCE) : 0f, false);
+            });
 
-            networkedItem.FinaliseTrackedValues();
-
-        }catch(Exception ex)
-        {
-            Multiplayer.LogError($"Lantern.Initialize() {ex.Message}\r\n{ex.StackTrace}");
-        }
+        netItem.FinaliseTrackedValues();
     }
 }
-*/

@@ -97,32 +97,54 @@ public class CommonItemChangePacket : INetSerializable
         }
     }
 
-    private void SerializeCompressed(NetDataWriter writer)
+    /// <summary>
+    /// Serializes each item into its own buffer so that one item that fails to serialize is skipped,
+    /// rather than leaving a half-written entry that corrupts every item after it.
+    /// </summary>
+    private byte[] SerializeItems(out int count)
     {
-        //Multiplayer.LogDebug(() => $"CommonItemChangePacket.Serialize() Compressing. Item Count: {Items.Count}");
-        writer.Put(true); // compressed data stream
-        writer.Put(Items.Count);
-
         NetDataWriter dataWriter = new NetDataWriter();
+        NetDataWriter itemWriter = new NetDataWriter();
+        count = 0;
 
         foreach (var item in Items)
         {
-            item.Serialize(dataWriter);
+            if (item == null)
+                continue;
+
+            itemWriter.Reset();
+            try
+            {
+                item.Serialize(itemWriter);
+            }
+            catch (Exception ex)
+            {
+                Multiplayer.LogError($"CommonItemChangePacket: skipping item {item.ItemNetId} ({item.PrefabName}): {ex.Message}");
+                continue;
+            }
+
+            dataWriter.Put(itemWriter.Data, 0, itemWriter.Length);
+            count++;
         }
 
-        byte[] compressedData = PacketCompression.Compress(dataWriter.Data);
-        //Multiplayer.LogDebug(() => $"Uncompressed: {dataWriter.Length} Compressed: {compressedData.Length}");
-        writer.PutBytesWithLength(compressedData);
+        return dataWriter.CopyData();
+    }
+
+    private void SerializeCompressed(NetDataWriter writer)
+    {
+        byte[] data = SerializeItems(out int count);
+
+        writer.Put(true); // compressed data stream
+        writer.Put(count);
+        writer.PutBytesWithLength(PacketCompression.Compress(data));
     }
 
     private void SerializeRaw(NetDataWriter writer)
     {
-        //Multiplayer.LogDebug(() => $"CommonItemChangePacket.Serialize() Raw. Item Count: {Items.Count}");
+        byte[] data = SerializeItems(out int count);
+
         writer.Put(false); // uncompressed data stream
-        writer.Put(Items.Count);
-        foreach (var item in Items)
-        {
-            item.Serialize(writer);
-        }
+        writer.Put(count);
+        writer.Put(data);
     }
 }
