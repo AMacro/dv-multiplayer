@@ -269,6 +269,7 @@ public class NetworkClient : NetworkManager
 
         // World Sync
         netPacketProcessor.SubscribeNetSerializable<CommonItemChangePacket>(OnCommonItemChangePacket);
+        netPacketProcessor.SubscribeReusable<CommonCustomizationHolePacket>(OnCommonCustomizationHolePacket);
         netPacketProcessor.SubscribeReusable<ClientboundItemRegisteredPacket>(OnClientboundItemRegisteredPacket);
         netPacketProcessor.SubscribeReusable<ClientboundShopBasketPacket>(ShopSync.Client_ApplyBasket);
         netPacketProcessor.SubscribeReusable<ClientboundShopStockPacket>(ShopSync.Client_ApplyStock);
@@ -1593,6 +1594,11 @@ public class NetworkClient : NetworkManager
         NetworkedItemManager.Instance.Client_OnItemRegistered(packet.TemporaryId, packet.NetId);
     }
 
+    private void OnCommonCustomizationHolePacket(CommonCustomizationHolePacket packet)
+    {
+        CustomizationHoleSync.Apply(packet);
+    }
+
     private void OnCommonItemChangePacket(CommonItemChangePacket packet)
     {
         //LogDebug(() => $"OnCommonItemChangePacket({packet?.Items?.Count})");
@@ -2227,6 +2233,11 @@ public class NetworkClient : NetworkManager
     public void SendPlayerInventory(PlayerItemSaveData[] items)
     {
         SendPacketToServer(new ServerboundPlayerInventoryPacket { Items = items }, DeliveryMethod.ReliableOrdered);
+    }
+
+    public void SendCustomizationHole(CommonCustomizationHolePacket packet)
+    {
+        SendPacketToServer(packet, DeliveryMethod.ReliableOrdered);
     }
 
     public void SendItemsChangePacket(List<ItemUpdateData> items)

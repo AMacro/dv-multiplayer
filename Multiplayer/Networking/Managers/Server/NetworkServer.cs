@@ -254,6 +254,7 @@ public class NetworkServer : NetworkManager
 
         // Items
         netPacketProcessor.SubscribeNetSerializable<CommonItemChangePacket, ITransportPeer>(OnCommonItemChangePacket);
+        netPacketProcessor.SubscribeReusable<CommonCustomizationHolePacket, ITransportPeer>(OnCommonCustomizationHolePacket);
     }
 
     //allow mods to register their own packets
@@ -1071,6 +1072,11 @@ public class NetworkServer : NetworkManager
         );
     }
 
+    public void SendCustomizationHole(CommonCustomizationHolePacket packet)
+    {
+        SendPacketToAll(packet, DeliveryMethod.ReliableOrdered, PlayerLoadingState.ReadyForTrainSets, SelfPeer);
+    }
+
     public void SendItemsChangePacket(List<ItemUpdateData> items, ServerPlayer player)
     {
         Log($"Sending SendItemsChangePacket with {items.Count()} items to {player.Username}");
@@ -1481,6 +1487,10 @@ public class NetworkServer : NetworkManager
                 break;
 
             case PlayerLoadingState.ReadyForItems:
+                // Drill holes outside of cars (those in cars are sent with the car)
+                foreach (CommonCustomizationHolePacket hole in CustomizationHoleSync.GetStaticHoles())
+                    SendPacket(peer, hole, DeliveryMethod.ReliableOrdered);
+
                 // Send Inventory and world items
 
                 break;
@@ -2469,6 +2479,15 @@ public class NetworkServer : NetworkManager
         {
             LogError($"OnCommonPitStopInteractionPacket() Failed to find PitStopStation with netId: {packet.NetId}");
         }
+    }
+
+    private void OnCommonCustomizationHolePacket(CommonCustomizationHolePacket packet, ITransportPeer peer)
+    {
+        // Only the host may replace all holes of an object
+        if (packet.Action == CustomizationHoleAction.Clear || !CustomizationHoleSync.Apply(packet))
+            return;
+
+        SendPacketToAll(packet, DeliveryMethod.ReliableOrdered, PlayerLoadingState.ReadyForTrainSets, peer, excludeSelf: true);
     }
 
     private void OnCommonItemChangePacket(CommonItemChangePacket packet, ITransportPeer peer)
