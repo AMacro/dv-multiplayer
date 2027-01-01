@@ -163,6 +163,8 @@ public class NetworkClient : NetworkManager
 
         Settings.OnSettingsUpdated -= OnSettingsUpdated;
 
+        Multiplayer.PlayerModelRegistry.CancelTransfers(serverPeer);
+
         base.Stop();
     }
 

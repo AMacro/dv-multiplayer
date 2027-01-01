@@ -161,7 +161,11 @@ public class NetworkServer : NetworkManager
             UnityEngine.Object.Destroy(lobbyServerManager);
         }
 
-        //Alert all clients (except host)
+        // Disconnect events won't fire once stopped, so release any partial model transfers now
+        foreach (var peer in peers.Values)
+            Multiplayer.PlayerModelRegistry.CancelTransfers(peer);
+
+        // Alert all clients (except host)
         var packet = WritePacket(new ClientboundDisconnectPacket());
         foreach (var peer in peers.Values)
         {
@@ -169,7 +173,7 @@ public class NetworkServer : NetworkManager
                 peer?.Disconnect(packet);
         }
 
-        //Reset player ID pool
+        // Reset player ID pool
         foreach (var player in serverPlayers.Values)
             player.Dispose();
 
@@ -1358,17 +1362,14 @@ public class NetworkServer : NetworkManager
                     }
                 }
 
-                if (customModels.Count > 0)
+                string[] charIds = customModels.Select(m => m.Item1).ToArray();
+                string[] charSHA256s = customModels.Select(m => m.Item2).ToArray();
+                SendPacket(peer, new ClientboundCustomModelList
                 {
-                    string[] charIds = customModels.Select(m => m.Item1).ToArray();
-                    string[] charSHA256s = customModels.Select(m => m.Item2).ToArray();
-                    SendPacket(peer, new ClientboundCustomModelList
-                    {
-                        Ids = charIds,
-                        SHA256s = charSHA256s,
-                        TotalSize = totalSize
-                    }, DeliveryMethod.ReliableOrdered);
-                }
+                    Ids = charIds,
+                    SHA256s = charSHA256s,
+                    TotalSize = totalSize
+                }, DeliveryMethod.ReliableOrdered);
 
                 break;
 
