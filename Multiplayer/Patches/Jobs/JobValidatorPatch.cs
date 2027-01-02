@@ -1,10 +1,15 @@
-using System.Collections;
+using DV.CabControls;
+using DV.Items;
+using DV.Logic.Job;
 using DV.ThingTypes;
 using HarmonyLib;
 using Multiplayer.Components.Networking;
 using Multiplayer.Components.Networking.Jobs;
 using Multiplayer.Components.Networking.World;
 using Multiplayer.Networking.Data.Jobs;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Multiplayer.Patches.Jobs;
@@ -12,7 +17,7 @@ namespace Multiplayer.Patches.Jobs;
 [HarmonyPatch(typeof(JobValidator))]
 public static class JobValidator_Patch
 {
-    private const float TIME_OUT = 3f;
+    private const float TIME_OUT = 10f;
 
     [HarmonyPatch(nameof(JobValidator.Start))]
     [HarmonyPostfix]
@@ -28,15 +33,15 @@ public static class JobValidator_Patch
     private static bool ProcessJobOverview(JobValidator __instance, JobOverview jobOverview)
     {
 
-        if(__instance.bookletPrinter.IsOnCooldown)
+        if (__instance.bookletPrinter.IsOnCooldown || jobOverview?.job?.State == null)
         {
             __instance.bookletPrinter.PlayErrorSound();
             return false;
         }
 
-        if(!NetworkedJob.TryGetFromJob(jobOverview.job, out NetworkedJob networkedJob) || jobOverview.job.State != JobState.Available)
+        if (!NetworkedJob.TryGetFromJob(jobOverview.job, out NetworkedJob networkedJob) || jobOverview.job.State != JobState.Available)
         {
-            NetworkLifecycle.Instance.Client.LogWarning($"Processing JobOverview {jobOverview?.job?.ID} {(networkedJob == null ? "NetworkedJob not found!, " : "")}Job state: {jobOverview?.job?.State}");
+            Multiplayer.LogWarning($"Processing JobOverview {jobOverview.job.ID} {(networkedJob == null ? "NetworkedJob not found!, " : "")}Job state: {jobOverview.job.State}", true);
             __instance.bookletPrinter.PlayErrorSound();
             jobOverview.DestroyJobOverview();
             return false;
@@ -60,15 +65,16 @@ public static class JobValidator_Patch
     [HarmonyPrefix]
     private static bool ValidateJob_Prefix(JobValidator __instance, JobBooklet jobBooklet)
     {
-        if (__instance.bookletPrinter.IsOnCooldown)
+        if (__instance.bookletPrinter.IsOnCooldown || jobBooklet?.job?.State == null)
         {
             __instance.bookletPrinter.PlayErrorSound();
             return false;
         }
 
-        if (!NetworkedJob.TryGetFromJob(jobBooklet.job, out NetworkedJob networkedJob) || jobBooklet.job.State != JobState.InProgress)
+        NetworkedJob networkedJob = null;
+        if (jobBooklet.job.State != JobState.InProgress || !NetworkedJob.TryGetFromJob(jobBooklet.job, out networkedJob) || networkedJob == null)
         {
-            NetworkLifecycle.Instance.Client.LogWarning($"Validating Job {jobBooklet?.job?.ID} {(networkedJob == null ? "NetworkedJob not found!, " : "")}Job state: {jobBooklet?.job?.State}");
+            NetworkLifecycle.Instance.Client.LogWarning($"Validating Job {jobBooklet.job.ID} {(networkedJob == null ? "NetworkedJob not found!, " : "")}Job state: {jobBooklet.job.State}");
             __instance.bookletPrinter.PlayErrorSound();
             jobBooklet.DestroyJobBooklet();
             return false;
@@ -76,7 +82,7 @@ public static class JobValidator_Patch
 
         if (NetworkLifecycle.Instance.IsHost())
         {
-            NetworkLifecycle.Instance.Server.Log($"Validating Job {jobBooklet?.job?.ID}");
+            NetworkLifecycle.Instance.Server.Log($"Validating Job {jobBooklet.job.ID}");
             networkedJob.JobValidator = __instance;
             return true;
         }
@@ -87,7 +93,7 @@ public static class JobValidator_Patch
         return false;
     }
 
-    private static void SendValidationRequest(JobValidator validator,NetworkedJob netJob, ValidationType type)
+    private static void SendValidationRequest(JobValidator validator, NetworkedJob netJob, ValidationType type)
     {
         //find the current station we're at
         if (NetworkedStationController.GetFromJobValidator(validator, out NetworkedStationController networkedStation))
@@ -100,7 +106,7 @@ public static class JobValidator_Patch
             netJob.ValidationType = type;
 
             NetworkLifecycle.Instance.Client.SendJobValidateRequest(netJob, networkedStation);
-            CoroutineManager.Instance.StartCoroutine(AwaitResponse(validator, netJob));
+            CoroutineManager.Instance.StartCoroutine(ValidationNoResponseClear(netJob));
         }
         else
         {
@@ -108,45 +114,111 @@ public static class JobValidator_Patch
             validator.bookletPrinter.PlayErrorSound();
         }
     }
-    private static IEnumerator AwaitResponse(JobValidator validator, NetworkedJob networkedJob)
+
+    private static IEnumerator ValidationNoResponseClear(NetworkedJob netJob)
     {
-        Multiplayer.LogDebug(() => $"Awaiting validation response for {networkedJob?.Job?.ID}...");
+        yield return NetworkedTask.AwaitConditionOrTimeout(() => netJob.ValidatorResponseReceived == true, TIME_OUT, 0.1f, () =>
+        {
+            if (netJob == null) return;
+            netJob.ValidatorRequestSent = false;
+            CoroutineManager.Instance.StartCoroutine(NetworkedStationController.BeepMultiple(netJob.JobValidator, 3));
+        });
+    }
 
-        float timeout = Time.time;
+    private static Coroutine BringJobOverviewsToTable_Coro = null;
 
-        //Book spawns can take a few seconds, this may be due to how the asset is loaded and rendered
-        yield return new WaitUntil
-        (
-            () =>
+    [HarmonyPatch(nameof(JobValidator.SummonAllActiveJobBooklets))]
+    [HarmonyPrefix]
+    public static void SummonAllActiveJobBooklets_Prefix(JobValidator __instance)
+    {
+        if (NetworkedStationController.GetFromJobValidator(__instance, out var nsc))
+        {
+            BringJobOverviewsToTable_Coro ??= CoroutineManager.Instance.StartCoroutine(BringJobOverviewsToTable(nsc));
+
+            if (!NetworkLifecycle.Instance.IsHost())
             {
-                return networkedJob.ValidatorResponseReceived || (Time.time - timeout > TIME_OUT);
+                nsc.RequestAdditionalJobs(false);
+                NetworkedStationController.RequestSpecificJobs(nsc.NetworkedJobs.Where(nj => (nj.Job.State == JobState.Available && nj.JobOverview == null) || (nj.Job.State == JobState.InProgress && nj.JobBooklet == null)).Select(nj => nj.NetId), nsc);
             }
-        );
-
-        //WaitForSecondsRealtime(Math.Max(4f,(NetworkLifecycle.Instance.Client.Ping * 4f)/1000));
-
-        bool received = networkedJob.ValidatorResponseReceived;
-        bool accepted = networkedJob.ValidationAccepted;
-
-        var receivedStr = received ? "received" : "timed out";
-        var acceptedStr = accepted ? " Accepted" : " Rejected";
-
-        NetworkLifecycle.Instance.Client.Log($"Job Validation Response {receivedStr} for {networkedJob?.Job?.ID}.{acceptedStr}");
-
-        if (networkedJob == null)
-        {
-            validator.bookletPrinter.PlayErrorSound();
-            yield break;
         }
+    }
 
-        if(!received || !accepted)
+    //code taken from vanilla SummonAllActiveJobBookletsCoro
+    public static IEnumerator BringJobOverviewsToTable(NetworkedStationController netSc)
+    {
+        try
         {
-            validator.bookletPrinter.PlayErrorSound();
+            Vector3 vector = Vector3.up * 0.02f;
+            Vector3 vector2 = netSc.StationController.transform.forward * 0.55f;
+            int offset = 0;
+            var existingOverviews = netSc.StationController.spawnedJobOverviews.ToList();
+            for (int i = existingOverviews.Count - 1; i >= 0; i--)
+            {
+                JobOverview jobOverview = existingOverviews[i];
+                if (jobOverview == null)
+                {
+                    Multiplayer.LogWarning("Reprint preparation failed: JobOverview was deleted in the meantime - abandoned job or some other source. Skipping");
+                    existingOverviews.RemoveAt(i);
+                }
+                else if (!JobsManager.Instance.allJobs.Contains(jobOverview.job))
+                {
+                    Multiplayer.LogError($"Reprint preparation failed: JobOverview: {jobOverview.name} has an null or unregistered job {jobOverview.job} (State: {jobOverview.job?.State})! Ignoring summon request");
+                    existingOverviews.RemoveAt(i);
+                }
+                else if (jobOverview.job.State != JobState.Available)
+                {
+                    Multiplayer.LogWarning($"Job overview exists for job {jobOverview.job.ID} even though it is in state {jobOverview.job.State}! Skipping");
+                    existingOverviews.RemoveAt(i);
+                }
+                else
+                {
+                    ItemBase overviewItem = jobOverview.GetComponent<ItemBase>();
+                    if (overviewItem != null)
+                    {
+                        SnappableItem snappableItem = overviewItem.SnappableItem;
+                        if ((snappableItem?.SnappedTo) != null)
+                        {
+                            overviewItem.SnappableItem.SnappedTo.UnsnapItem(true);
+                        }
+                        TrainPhysicsLod.RemoveItemFromAnyCar(overviewItem);
+                        Vector3 position = netSc.StationController.transform.position + vector * (float)offset + vector2;
+                        Quaternion rotation = netSc.StationController.transform.rotation;
+                        StorageController.RemoveItemFromCurrentStorageAndAddToWorld(overviewItem, position, rotation);
+                        overviewItem.gameObject.SetActive(false);
+                        offset++;
+                    }
+                    else
+                    {
+                        Multiplayer.LogError("Reprint preparation failed: JobOverview: " + jobOverview.name + " doesn't have and ItemBase overviewItem attached! Ignoring request!");
+                        existingOverviews.RemoveAt(i);
+                    }
+                }
+
+                yield return null;
+            }
+
+            yield return null;
+
+            PointOnPlane pointOnPlane = netSc.StationController.jobBookletSpawnSurface;
+            foreach (var prepJO in existingOverviews)
+            {
+                if (prepJO == null)
+                {
+                    Multiplayer.LogWarning("BringJobOverviewsToTable() Overview has become null (job might have been taken), won't be placed on table!");
+                    continue;
+                }
+
+                var (pos, rot) = ((pointOnPlane != null) ? pointOnPlane.GetRandomPointWithRotationOnPlane() : (netSc.StationController.transform.position, netSc.StationController.transform.rotation));
+                ItemBase overviewBase = prepJO.GetComponent<ItemBase>();
+                overviewBase.transform.position = pos;
+                overviewBase.transform.rotation = rot;
+                overviewBase.gameObject.SetActive(true);
+                yield return null;
+            }
         }
-
-        networkedJob.ValidatorRequestSent = false;
-        networkedJob.ValidatorResponseReceived = false;
-        networkedJob.ValidationAccepted = false;
-
+        finally
+        {
+            BringJobOverviewsToTable_Coro = null;
+        }
     }
 }

@@ -1200,7 +1200,7 @@ public class NetworkedTrainCar : IdMonoBehaviour<ushort, NetworkedTrainCar>
 
     private void Common_OnTick(uint tick)
     {
-        if (UnloadWatcher.isUnloading)
+        if (UnloadWatcher.isUnloading || !Client_Initialized)
             return;
 
         Common_SendHandbrakePosition();

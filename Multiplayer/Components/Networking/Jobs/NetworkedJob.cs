@@ -1,9 +1,15 @@
+using DV.Booklets;
+using DV.Booklets.Rendered;
 using DV.CabControls;
 using DV.InventorySystem;
 using DV.Logic.Job;
+using DV.RenderTextureSystem;
+using DV.RenderTextureSystem.BookletRender;
+using DV.Utils;
 using Multiplayer.Components.Networking.World;
 using Multiplayer.ModCompatibility;
 using Multiplayer.Networking.Data.Jobs;
+using Multiplayer.Patches.Jobs;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -136,12 +142,14 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
     public bool ValidatorResponseReceived { get; set; } = false;
     public bool ValidationAccepted { get; set; } = false;
     public ValidationType ValidationType { get; set; }
+    public bool ShouldPrintProgressReport { get; set; } = false;
 
     public DirtyCause Cause { get; private set; }
 
     public Action<NetworkedJob> OnJobDirty;
 
-    public List<ushort> JobCars = [];
+    public Dictionary<string, ushort> JobCars = [];
+
 
     private bool tasksInitialized = false;
 
@@ -175,7 +183,7 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
         job.JobCompleted += OnJobCompleted;
         job.JobExpired += OnJobExpired;
 
-        if (PersistentJobs.Active)
+        if (PersistentJobs.Active && NetworkLifecycle.Instance.IsHost())
         {
             PersistentJobs.OnTrackChanged += OnJobTrackChanged;
             PersistentJobs.OnCarChanged += OnJobCarChanged;
@@ -253,7 +261,7 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
         }
 
         NetworkedTask taskObj = new GameObject().AddComponent<NetworkedTask>();
-        taskObj.Initialize(task, netId);
+        taskObj.Initialize(task, this, netId);
         taskObj.name = $"{Job.ID}-{taskObj.NetId}";
         taskObj.transform.SetParent(transform);
     }
@@ -271,18 +279,22 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
     {
         Cause = DirtyCause.JobState;
         OnJobDirty?.Invoke(this);
+        if (!NetworkLifecycle.Instance.IsHost()) JobsManager.Instance.UnregisterJob(job);
     }
 
     private void OnJobCompleted(Job job)
     {
         Cause = DirtyCause.JobState;
         OnJobDirty?.Invoke(this);
+        if (!NetworkLifecycle.Instance.IsHost()) JobsManager.Instance.UnregisterJob(job);
     }
 
     private void OnJobExpired(Job job)
     {
         Cause = DirtyCause.JobState;
         OnJobDirty?.Invoke(this);
+        if (!NetworkLifecycle.Instance.IsHost()) JobsManager.Instance.UnregisterJob(job);
+        DestroyJobOverview();
     }
 
     private void OnJobTrackChanged(Job job)
@@ -302,8 +314,11 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
 
     private void OnJobCarChanged((Job, Car) jct)
     {
-        Multiplayer.LogDebug(() => $"OnJobCarChanged() fired for {jct.Item2.ID} in {jct.Item1.ID}");
-        CoroutineManager.Instance.Run(OnJobCarChangedDelayed(jct));
+        if (jct.Item1 == this.Job)
+        {
+            Multiplayer.LogDebug(() => $"OnJobCarChanged() fired for {jct.Item2.ID} in {jct.Item1.ID}");
+            CoroutineManager.Instance.Run(OnJobCarChangedDelayed(jct));
+        }
     }
 
     private IEnumerator OnJobCarChangedDelayed((Job, Car) jct)
@@ -312,7 +327,7 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
         {
             if (PersistentJobs.ResumeCoroRunning) Multiplayer.LogDebug(() => $"Cars still resuming, waiting with job car changes");
 
-            yield return new WaitUntil(() => PersistentJobs.ResumeCoroRunning == false);
+            yield return NetworkedTask.AwaitConditionOrTimeout((() => PersistentJobs.ResumeCoroRunning == false), 240, 0.5f, (() => Multiplayer.LogError($"Job car change for job {jct.Item1.ID} and car {jct.Item2.ID} not sent, timed out resuming cars!", true)));
         }
         yield return null;
 
@@ -327,6 +342,39 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
                 });
 
         yield break;
+    }
+
+    public JobOverview ForceSpawnOverviewHost()
+    {
+        if (JobOverview != null) return _jobOverview.GetTrackedItem<JobOverview>();
+
+        var stationController = this.Station.StationController;
+        if (stationController.processedNewJobs.Add(this.Job))
+        {
+            return CreateJO(stationController);
+        }
+        else
+        {
+            if (JobOverview_Patch.JobToJobOverview.TryGetValue(this.Job, out var jobOverview) && jobOverview != null)
+            {
+                JobOverview_Patch.InitOverview(jobOverview, this);
+                return jobOverview;
+            }
+            else
+            {
+                Multiplayer.LogWarning($"{stationController.logicStation.ID}.processedNewJobs contained {Job.ID} but overview was null, creating replacement!");
+                return CreateJO(stationController);
+            }
+        }
+    }
+
+    private JobOverview CreateJO(StationController stationController)
+    {
+        PointOnPlane pointOnPlane = stationController.jobBookletSpawnSurface;
+        ValueTuple<Vector3, Quaternion> valueTuple = ((pointOnPlane != null) ? pointOnPlane.GetRandomPointWithRotationOnPlane() : new ValueTuple<Vector3, Quaternion>(stationController.transform.position, stationController.transform.rotation));
+        var jobOverview = BookletCreator.CreateJobOverview(this.Job, valueTuple.Item1, valueTuple.Item2, WorldMover.OriginShiftParent);
+        stationController.spawnedJobOverviews.Add(jobOverview);
+        return jobOverview;
     }
 
     public void AddReport(NetworkedItem item)
@@ -350,16 +398,108 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
         }
     }
 
+    private static readonly Dictionary<RenderedTexturesBooklet, BookletTextureRender> ActiveReRenders = new();
+
+    public void ReRenderBooklet()
+    {
+        if (this.JobBooklet == null)
+        {
+            Multiplayer.LogError($"NetJob [{this.Job.ID}, {this.NetId}] asked to re-render booklet, but no booklet present!", true);
+            return;
+        }
+
+        JobBooklet booklet = this.JobBooklet.GetTrackedItem<JobBooklet>();
+        var rtBooklet = booklet?.GetComponent<RenderedTexturesBooklet>();
+        if (rtBooklet == null)
+            return;
+
+        if (ActiveReRenders.TryGetValue(rtBooklet, out var prevRender) && prevRender != null)
+        {
+            prevRender.RequestRenderCancel();
+            ActiveReRenders.Remove(rtBooklet);
+        }
+
+        // Case 1: Initial generation hasn't completed yet -> safe to cancel and use normal Render()
+        if (!rtBooklet.pageBook.PagesGenerated)
+        {
+            if (rtBooklet.bookletTextureGenerator != null)
+            {
+                rtBooklet.bookletTextureGenerator.TexturesGenerated -= rtBooklet.OnBookletTexturesGenerated;
+                rtBooklet.bookletTextureGenerator.RequestRenderCancel();
+                rtBooklet.bookletTextureGenerator = null;
+            }
+            BookletCreator_Job.Render(booklet.gameObject, new Job_data(this.Job));
+            return;
+        }
+
+        // Case 2: Already generated -> render into a custom callback and swap textures in place
+        var renderer = UnityEngine.Object.Instantiate(
+            (GameObject)Resources.Load("JobBookletRender", typeof(GameObject)),
+            SingletonBehaviour<RenderTextureSystem>.Instance.transform.position,
+            Quaternion.identity
+        ).GetComponent<JobBookletRender>();
+
+        void OnTexturesReady(Texture[] newTextures, BookletTextureRender source)
+        {
+            source.TexturesGenerated -= OnTexturesReady;
+            ActiveReRenders.Remove(rtBooklet);
+
+            if (rtBooklet == null || rtBooklet.pageBook == null)
+            {
+                foreach (var tex in newTextures)
+                    UnityEngine.Object.Destroy(tex);
+                return;
+            }
+
+            PageBook pageBook = rtBooklet.pageBook;
+            if (newTextures.Length != pageBook.pages.Count)
+            {
+                Multiplayer.LogError($"Page count changed during re-render ({pageBook.pages.Count} -> {newTextures.Length}).");
+                foreach (var tex in newTextures)
+                    UnityEngine.Object.Destroy(tex);
+                return;
+            }
+
+            Texture[] oldTextures = rtBooklet.textures;
+
+            for (int i = 0; i < pageBook.pages.Count; i++)
+            {
+                pageBook.pages[i].renderer.material.mainTexture = newTextures[i];
+            }
+
+            pageBook.pageTextures = newTextures;
+            rtBooklet.textures = newTextures;
+            rtBooklet.generated = true;
+
+            if (oldTextures != null)
+            {
+                foreach (var tex in oldTextures)
+                    UnityEngine.Object.Destroy(tex);
+            }
+        }
+
+        ActiveReRenders[rtBooklet] = renderer;
+        renderer.TexturesGenerated += OnTexturesReady;
+
+        var templateData = BookletCreator_Job.GetBookletTemplateData(new Job_data(this.Job));
+        renderer.GenerateTextures(templateData.ToArray());
+    }
+
     public void DestroyJobOverview()
     {
         JobOverview joItem = JobOverview?.GetTrackedItem<JobOverview>();
 
+        if (joItem == null && JobOverview_Patch.JobToJobOverview.TryGetValue(this.Job, out var potJo) && potJo != null)
+            joItem = potJo;
+
         if (joItem != null)
         {
+            Station?.StationController.spawnedJobOverviews?.Remove(joItem);
+
             var itemBase = joItem.GetComponent<ItemBase>();
             itemBase?.ForceEndInteraction();
             itemBase?.InContainer?.RemoveItem(itemBase.gameObject, false, true);
-            Inventory.Instance.DropItemFromHandsOrInventory(itemBase.gameObject);
+            Inventory.Instance.DropItemFromHandsOrInventory(itemBase?.gameObject);
             joItem.DestroyJobOverview();
         }
     }
@@ -373,7 +513,7 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
             var itemBase = jbItem.GetComponent<ItemBase>();
             itemBase?.ForceEndInteraction();
             itemBase?.InContainer?.RemoveItem(itemBase.gameObject, false, true);
-            Inventory.Instance.DropItemFromHandsOrInventory(itemBase.gameObject);
+            Inventory.Instance.DropItemFromHandsOrInventory(itemBase?.gameObject);
             jbItem.DestroyJobBooklet();
         }
     }

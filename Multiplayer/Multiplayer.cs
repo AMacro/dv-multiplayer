@@ -94,6 +94,10 @@ public static class Multiplayer
             harmony = new Harmony(ModEntry.Info.Id);
 #if DEBUG
             Harmony.DEBUG = true;
+
+            Application.SetStackTraceLogType(UnityEngine.LogType.Warning, StackTraceLogType.ScriptOnly);
+            Application.SetStackTraceLogType(UnityEngine.LogType.Error, StackTraceLogType.Full);
+            Application.SetStackTraceLogType(UnityEngine.LogType.Exception, StackTraceLogType.Full);
 #endif
             harmony.PatchAll();
             SimComponent_Tick_Patch.Patch(harmony);
@@ -254,40 +258,86 @@ public static class Multiplayer
 
     #region Logging
 
-    public static void LogDebug(Func<object> resolver)
+    public static void LogDebug(Func<object> resolver, bool toConsole = false)
     {
         if (!Settings.DebugLogging)
             return;
-        WriteLog($"[Debug] {resolver.Invoke()}");
+    
+        LogInternal(LogType.Debug, resolver(), toConsole);
     }
 
-    public static void Log(object msg)
+    public static void Log(object msg, bool toConsole = false)
     {
-        WriteLog($"[Info] {msg}");
+        LogInternal(LogType.Info, msg, toConsole);
     }
 
-    public static void LogWarning(object msg)
+    public static void LogWarning(object msg, bool toConsole = false)
     {
-        WriteLog($"[Warning] {msg}");
+        LogInternal(LogType.Warning, msg, toConsole);
     }
 
-    public static void LogError(object msg)
+    public static void LogError(object msg, bool toConsole = false)
     {
-        WriteLog($"[Error] {msg}");
+        LogInternal(LogType.Error, msg, toConsole);
     }
 
-    public static void LogException(object msg, Exception e)
+    public static void LogException(object msg, Exception e, bool toConsole = false)
     {
-        ModEntry.Logger.LogException($"{msg}", e);
+        LogInternal(LogType.Exception, msg, toConsole, e);
     }
 
-    private static void WriteLog(string msg)
+    private static void LogInternal(LogType level, object msg, bool toConsole, Exception exception = null)
     {
-        string str = $"[{DateTime.Now.ToUniversalTime():HH:mm:ss.fff}] {msg}";
+        string prefix = toConsole ? "[Multiplayer] " : string.Empty;
+        string timestamp = DateTime.UtcNow.ToString("HH:mm:ss.fff");
+        string message = $"[{level}] {msg}";
+
+        string formatted = $"[{timestamp}] {prefix}{message}";
+
         if (Settings.EnableLogFile)
-            File.AppendAllLines(LOG_FILE, new[] { str });
-        ModEntry.Logger.Log(str);
+            File.AppendAllText(LOG_FILE, formatted + Environment.NewLine);
+
+        if ((int)level > 1 && (toConsole || Settings.LogToConsole))
+        {
+            if (exception != null)
+            {
+                UnityEngine.Debug.LogError(formatted);
+                UnityEngine.Debug.LogException(exception);
+            }
+            else
+            {
+                switch (level)
+                {
+                    case LogType.Warning:
+                        UnityEngine.Debug.LogWarning(formatted);
+                        break;
+
+                    case LogType.Error:
+                        UnityEngine.Debug.LogError(formatted);
+                        break;
+
+                    default:
+                        UnityEngine.Debug.Log(formatted);
+                        break;
+                }
+            }
+        }
+        else
+        {
+            if (exception != null)
+                ModEntry.Logger.LogException(formatted, exception);
+            else
+                ModEntry.Logger.Log(formatted);
+        }
     }
 
+    private enum LogType
+    {
+        Debug,
+        Info,
+        Warning,
+        Error,
+        Exception
+    }
     #endregion
 }

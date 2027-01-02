@@ -82,6 +82,8 @@ public class Settings : UnityModManager.ModSettings, IDrawable
     public KeyCode ChatKey = KeyCode.Return;
     [Draw("Hide Chat Messages", Tooltip = "Hide incoming chat messages.")]
     public bool HideChatMessages = false;
+    [Draw("Write Log Messages to Console", Tooltip = "Writes \"Multiplayer.LogWarning()\" and \"Multiplayer.LogError()\" messages to the game console")]
+    public bool LogToConsole = false;
 
     [Space(10)]
     [Header("Advanced Settings")]
@@ -113,6 +115,8 @@ public class Settings : UnityModManager.ModSettings, IDrawable
     public int SimulationMinLatency = 30;
     [Draw("Maximum Latency (ms)", VisibleOn = "SimulateLatency|true")]
     public int SimulationMaxLatency = 100;
+    [Draw("Active Connection Timeout (ms)", VisibleOn = "ShowAdvancedSettings|true")]
+    public int ActiveConnectionTimeout = 15000;
     public bool ForceJson = false;
 #if DEBUG
     [Draw("Export Save Data On Load", VisibleOn = "ShowAdvancedSettings|true")]

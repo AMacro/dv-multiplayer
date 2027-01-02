@@ -1,6 +1,5 @@
 using DV.Logic.Job;
 using DV.ThingTypes;
-using DV.Utils;
 using HarmonyLib;
 using LiteNetLib.Utils;
 using MPAPI.Types;
@@ -39,12 +38,17 @@ public class JobData
 
         //Multiplayer.Log($"JobData.FromJob({netStation.name}, {job.ID}, {networkedJob.Job.Value})");
 
-        if (networkedJob.Job.State == JobState.Available)
+        if (job.State == JobState.Available)
         {
+
             if (networkedJob.JobOverview != null)
             {
                 itemNetId = networkedJob.JobOverview.NetId;
                 itemPos = ItemPositionData.FromItem(networkedJob.JobOverview);
+            }
+            else
+            {
+                Multiplayer.LogWarning($"Job overview is null for [{job.ID}, {networkedJob.NetId}], clients won't get it!");
             }
         }
         else if (job.State == JobState.InProgress)
@@ -54,6 +58,10 @@ public class JobData
                 itemNetId = networkedJob.JobBooklet.NetId;
                 itemPos = ItemPositionData.FromItem(networkedJob.JobBooklet);
             }
+            else
+            {
+                Multiplayer.LogWarning($"Job booklet is null for [{job.ID}, {networkedJob.NetId}], clients won't get it!");
+            }
         }
         else if (job.State == JobState.Completed)
         {
@@ -62,6 +70,14 @@ public class JobData
                 itemNetId = networkedJob.JobReport.NetId;
                 itemPos = ItemPositionData.FromItem(networkedJob.JobReport);
             }
+            else
+            {
+                Multiplayer.LogWarning($"Job report is null for [{job.ID}, {networkedJob.NetId}], clients won't get it!");
+            }
+        }
+        else
+        {
+            Multiplayer.LogWarning($"JobData.FromJob() Job [{job.ID}, {networkedJob.NetId}] is in unhandled state {job.State}, papers won't be synced!");
         }
 
         return new JobData
@@ -238,17 +254,29 @@ public class JobData
 
     public List<ushort> GetCars()
     {
-        List<ushort> result = [];
+        HashSet<ushort> result = [];
 
         foreach (var task in Tasks)
         {
             var cars = task.GetCars();
-            result.AddRange(cars);
+            result.UnionWith(cars);
+        }
+
+        return result.ToList();
+    }
+
+    public Dictionary<string, ushort> GetCarsWithID()
+    {
+        Dictionary<string, ushort> result = [];
+
+        foreach (var cid in GetCars())
+        {
+            if (NetworkedTrainCar.TryGet(cid, out Car car))
+                result.Add(car.ID, cid);
         }
 
         return result;
     }
-
 }
 
 public struct StationsChainNetworkData

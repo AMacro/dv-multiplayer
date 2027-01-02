@@ -21,5 +21,10 @@ public static class StationController_Patch
         return NetworkLifecycle.Instance.IsHost();
     }
 
-
+    [HarmonyPatch(nameof(StationController.ClearAvailableJobOverviewGOs))]
+    [HarmonyPrefix]
+    public static bool ClearAvailableJobOverviewGOs()
+    {
+        return false;
+    }
 }

@@ -1,8 +1,10 @@
 using DV.Interaction;
 using DV.KeyboardInput;
 using DV.Localization;
+using DV.Logic.Job;
 using DV.UI;
 using DV.UIFramework;
+using HarmonyLib;
 using Multiplayer.Components.Networking;
 using Multiplayer.Components.Networking.Train;
 using Multiplayer.Components.Networking.World;
@@ -139,6 +141,8 @@ public static class DvExtensions
         return result;
     }
 
+    public static IList<Car> GetCars(this Task task) => Traverse.Create(task).Field("cars").GetValue<IList<Car>>();
+
     public static bool PlayerCanReach(this GameObject item, ServerPlayer player, float extraRange = 0f)
     {
         return PlayerCanReach (item.transform, player, extraRange);
@@ -212,6 +216,20 @@ public static class DvExtensions
             throw new ArgumentNullException(nameof(source));
 
         return source.Select(x => EqualityComparer<T>.Default.Equals(x, oldValue) ? newValue : x);
+    }
+
+    public static bool Replace<TKey, TValue>(this IDictionary<TKey, TValue> source, TKey oldKey, TKey newKey, TValue newValue = default)
+    {
+        if (source == null)
+            throw new ArgumentNullException(nameof(source));
+
+        if (!source.TryGetValue(oldKey, out var oldValue))
+            return false;
+
+        source.Remove(oldKey);
+        source.Add(newKey, newValue is null ? oldValue : newValue);
+
+        return true;
     }
 
     #endregion

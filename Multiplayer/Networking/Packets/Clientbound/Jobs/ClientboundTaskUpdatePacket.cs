@@ -14,6 +14,7 @@ public class ClientboundTaskUpdatePacket
     public bool ReplaceCar { get; set; }
     public ushort DestTrackId { get; set; }
     public bool ReplaceDestTrack { get; set; }
+    public float JobsManagersTime { get; set; }
 
     public ClientboundTaskUpdatePacket Clone() => new()
     {
@@ -26,6 +27,7 @@ public class ClientboundTaskUpdatePacket
         ReplaceDestTrack = this.ReplaceDestTrack,
         DestTrackId = this.DestTrackId,
         ReplaceCar = this.ReplaceCar,
-        CarNetID = this.CarNetID
+        CarNetID = this.CarNetID,
+        JobsManagersTime = this.JobsManagersTime
     };
 }

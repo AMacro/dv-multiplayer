@@ -51,6 +51,7 @@ public class NetworkedItemManager : SingletonBehaviour<NetworkedItemManager>
 
     protected override void Awake()
     {
+        return;
         base.Awake();
         if (!NetworkLifecycle.Instance.IsHost())
             return;
@@ -74,6 +75,7 @@ public class NetworkedItemManager : SingletonBehaviour<NetworkedItemManager>
 
     protected void Start()
     {
+        return;
         NetworkLifecycle.Instance.OnTick += Common_OnTick;
 
         BuildPrefabLookup();
@@ -81,6 +83,7 @@ public class NetworkedItemManager : SingletonBehaviour<NetworkedItemManager>
 
     protected override void OnDestroy()
     {
+        return;
         base.OnDestroy();
         if (UnloadWatcher.isQuitting)
             return;
